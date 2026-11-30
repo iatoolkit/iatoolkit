@@ -131,9 +131,25 @@ class TestTenantWikiService:
         pricing = self.repo.get_page_by_path(result["wiki"]["id"], "pricing.md")
         assert pricing.title == "Pricing"
         assert pricing.tags == ["sales", "pricing"]
-        assert f"{root}/index.md" in self.storage
-        assert f"{root}/.iatoolkit/index.md" in self.storage
-        assert "[Pricing](pricing.md)" in self.read_storage(f"{root}/index.md")
+        # The publisher owns the prefix: a sync writes nothing back to it, and
+        # the home is generated from the pages when it is read.
+        assert set(self.storage) == {f"{root}/pricing.md", f"{root}/playbooks/discovery.md"}
+        home = self.service.get_page("acme", wiki_key="sales", path="/")
+        assert "[Pricing](pricing.md)" in home["page"]["markdown"]
+
+    def test_sync_wiki_leaves_a_published_home_and_writes_nothing(self):
+        root = "companies/acme/knowledge_wikis/sales"
+        home_md = "---\ntitle: Sales\n---\n# Sales\n\nStart at [Pricing](pricing.md).\n"
+        self.write_storage(f"{root}/index.md", home_md)
+        self.write_storage(f"{root}/pricing.md", "# Pricing\n\nApproved bands.\n")
+        before = dict(self.storage)
+
+        result = self.service.sync_wiki("acme", wiki_key="sales", root_storage_key=root, name="Sales Wiki")
+        self.service.sync_wiki("acme", wiki_key="sales", root_storage_key=root, name="Sales Wiki")
+
+        assert result["status"] == "success"
+        assert self.storage == before
+        assert self.service.get_page("acme", wiki_key="sales", path="/")["page"]["markdown"] == home_md
 
     def test_get_index_and_page_return_published_content(self):
         root = "companies/acme/knowledge_wikis/ops"
@@ -154,7 +170,8 @@ class TestTenantWikiService:
         assert "Incident Response" in index["generated_markdown"]
         assert self.markdown_wiki_service.parse_generic_index(index["generated_markdown"])["entries"][0]["path"] == "incident-response.md"
         assert index["index_path"] == "/"
-        assert index["index_source_path"] == "index.md"
+        # No index.md was published, so the home is the generated one.
+        assert index["index_source_path"] == ".iatoolkit/index.md"
         assert root_page["status"] == "success"
         assert root_page["page"]["path"] == "/"
         assert "Incident Response" in root_page["page"]["markdown"]
@@ -849,7 +866,6 @@ class TestTenantWikiService:
         assert self.repo.list_wikis(self.company.id) == []
         assert self.repo.list_pages(sync["wiki"]["id"]) == []
         assert f"{root}/pricing.md" in self.storage
-        assert f"{root}/index.md" in self.storage
         assert f"{root}/.iatoolkit/index.md" not in self.storage
 
     def test_sync_wiki_skips_unchanged_files_on_second_sync(self):

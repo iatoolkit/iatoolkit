@@ -498,14 +498,10 @@ class TenantWikiService:
             archived = self.knowledge_wiki_repo.archive_pages_not_in_paths(wiki.id, seen_paths)
             wiki.last_synced_at = sync_started_at
             self.knowledge_wiki_repo.commit()
-            page_entries = self._page_entries(wiki)
-            self._ensure_root_index(
-                company_short_name,
-                wiki,
-                entries=page_entries,
-                force=False,
-            )
-            self._write_generated_index(company_short_name, wiki)
+            # Nothing is written back to the storage: the publisher owns this
+            # prefix (it may replace or prune it on its next publish), and no
+            # reader needs a stored index. A home written by hand is read from
+            # the published index.md; a generated one is built when read.
 
             run.status = KnowledgeWikiSyncStatus.SUCCESS if failed == 0 else KnowledgeWikiSyncStatus.FAILED
             run.pages_seen = len(source_files)
