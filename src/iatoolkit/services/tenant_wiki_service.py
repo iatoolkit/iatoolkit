@@ -690,13 +690,13 @@ class TenantWikiService:
 
         normalized_path = self._normalize_page_path(path)
         if normalized_path in {"", "/"}:
-            entries = self._filter_page_entries(self._audience_entries(self._page_entries(wiki), audience_keys),
-                                                visibility_filter=visibility_filter)
+            # Pages are loaded only when the home has to be generated: one written
+            # by hand is served as it is (see _resolve_home_markdown).
             markdown, source_storage_key = self._resolve_home_markdown(
                 company_short_name,
                 wiki,
-                entries,
                 visibility_filter=visibility_filter,
+                audience_keys=audience_keys,
             )
             return {
                 "status": "success",
@@ -712,13 +712,11 @@ class TenantWikiService:
                 },
             }
         if normalized_path == self.INDEX_FILENAME:
-            entries = self._filter_page_entries(self._audience_entries(self._page_entries(wiki), audience_keys),
-                                                visibility_filter=visibility_filter)
             authored_index_markdown, authored_index_storage_key = self._resolve_home_markdown(
                 company_short_name,
                 wiki,
-                entries,
                 visibility_filter=visibility_filter,
+                audience_keys=audience_keys,
             )
             return {
                 "status": "success",
@@ -1786,13 +1784,35 @@ class TenantWikiService:
         self,
         company_short_name: str,
         wiki: KnowledgeWiki,
-        entries: list[dict],
+        entries: list[dict] | None = None,
         visibility_filter: Callable[[str], bool] | None = None,
+        audience_keys: list | None = None,
     ) -> tuple[str, str]:
+        """
+        The home page: the root index.md written by hand, or a generated list.
+
+        A home written by hand is the same page for every reader, with or without
+        access control: it is not a page of the wiki, carries no labels, and what
+        it links to is its authors' decision. A linked page the reader may not
+        open answers "forbidden" when opened, as any other link does. It is read
+        from storage and returned as it is, without loading the wiki's pages, so
+        a large wiki costs one file read per home read.
+
+        Only the generated list is built per reader, from the pages that reader
+        may see, because it carries the title and summary of every page it lists
+        and a withheld page must not leak them. `entries` (already narrowed by
+        the caller) or `audience_keys` narrow it further.
+        """
+        storage_key = self._root_index_storage_key(wiki)
+        markdown = self.markdown_wiki_service.read_optional_markdown(company_short_name, storage_key)
+        if markdown and not self._root_index_is_generated(markdown):
+            return markdown, storage_key
+
         all_entries = self._page_entries(wiki)
+        if entries is None:
+            entries = self._audience_entries(all_entries, audience_keys)
         # An empty list is "nothing visible" (an audience with no pages), never "everything".
-        visible_entries = self._filter_page_entries(all_entries if entries is None else entries,
-                                                    visibility_filter=visibility_filter)
+        visible_entries = self._filter_page_entries(entries, visibility_filter=visibility_filter)
         if visibility_filter is not None and len(visible_entries) != len(all_entries):
             generated_storage_key = self.markdown_wiki_service.join_storage_path(
                 wiki.root_storage_key,
@@ -1800,11 +1820,6 @@ class TenantWikiService:
                 self.INDEX_FILENAME,
             )
             return self._render_root_index_markdown(wiki, visible_entries), generated_storage_key
-        storage_key = self._root_index_storage_key(wiki)
-        markdown = self.markdown_wiki_service.read_optional_markdown(company_short_name, storage_key)
-        if markdown and not self._root_index_is_generated(markdown):
-            # Written by hand: shown as it is.
-            return markdown, storage_key
         if markdown:
             # Generated from the pages: rendered from the pages there are now, so a
             # stored copy that fell behind never lists pages that are gone.

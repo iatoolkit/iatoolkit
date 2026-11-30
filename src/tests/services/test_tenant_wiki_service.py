@@ -224,10 +224,6 @@ class TestTenantWikiService:
             f"{root}/board/compensation.md",
             "---\ntitle: Compensation\nsummary: Board-only.\n---\n# Compensation\n\nRestricted.\n",
         )
-        self.write_storage(
-            f"{root}/index.md",
-            "---\ntitle: Ops Home\n---\n# Ops Home\n\nSee [Compensation](board/compensation.md).\n",
-        )
 
         self.service.sync_wiki("acme", wiki_key="ops", root_storage_key=root, name="Ops Wiki")
 
@@ -240,8 +236,40 @@ class TestTenantWikiService:
 
         assert root_page["status"] == "success"
         assert "board/compensation.md" not in root_page["page"]["markdown"]
+        assert "Board-only." not in root_page["page"]["markdown"]
         assert "incident-response.md" in root_page["page"]["markdown"]
         assert root_page["page"]["source_storage_key"].endswith("/.iatoolkit/index.md")
+
+    def test_get_page_root_serves_a_home_written_by_hand_whatever_the_visibility(self):
+        root = "companies/acme/knowledge_wikis/ops"
+        self.write_storage(
+            f"{root}/board/compensation.md",
+            "---\ntitle: Compensation\nsummary: Board-only.\n---\n# Compensation\n\nRestricted.\n",
+        )
+        self.write_storage(
+            f"{root}/index.md",
+            "---\ntitle: Ops Home\n---\n# Ops Home\n\nSee [Compensation](board/compensation.md).\n",
+        )
+        self.service.sync_wiki("acme", wiki_key="ops", root_storage_key=root, name="Ops Wiki")
+
+        root_page = self.service.get_page(
+            "acme",
+            wiki_key="ops",
+            path="/",
+            visibility_filter=lambda path: not path.startswith("board/"),
+        )
+        withheld = self.service.get_page(
+            "acme",
+            wiki_key="ops",
+            path="board/compensation.md",
+            visibility_filter=lambda path: not path.startswith("board/"),
+        )
+
+        # The home is the same for everyone; the restricted page it links to is
+        # still withheld when opened.
+        assert "# Ops Home" in root_page["page"]["markdown"]
+        assert root_page["page"]["source_storage_key"].endswith("/ops/index.md")
+        assert withheld["status"] == "error"
 
     def test_configure_managed_wiki_creates_default_root_index(self):
         result = self.service.configure_wiki(
@@ -1126,7 +1154,13 @@ class TestTenantWikiService:
         assert unlabelled["unlabelled_page"] is True
 
     def test_the_home_page_index_does_not_load_page_bodies(self, monkeypatch):
-        self.setup_labelled_wiki()
+        # No index.md written by hand, so the home is generated from the pages.
+        root = "companies/acme/knowledge_wikis/kb"
+        self.write_storage(f"{root}/public/pricing.md", "---\ntitle: Pricing\n---\n# Pricing\n\nBands.\n")
+        self.write_storage(f"{root}/board/comp.md", "---\ntitle: Compensation\n---\n# Compensation\n")
+        self.write_access_manifest(root, {"public/pricing.md": ["public"], "board/comp.md": ["board"]})
+        self.configure_external_wiki("kb", root, access_control={"mode": "enforce"})
+        self.service.sync_wiki("acme", wiki_key="kb", root_storage_key=root)
         TenantWikiService.register_access_label_resolver(self.resolver({"public"}))
         repo = self.service.knowledge_wiki_repo
         original = repo.list_pages
@@ -1197,17 +1231,47 @@ class TestTenantWikiService:
         assert "Compensation" not in json.dumps(results)
         assert "board" not in json.dumps(results)
 
-    def test_the_readers_home_page_lists_only_what_they_may_read(self):
+    def test_a_home_written_by_hand_is_the_same_for_every_reader(self, monkeypatch):
         self.setup_labelled_wiki()
+        repo = self.service.knowledge_wiki_repo
+
+        def must_not_run(*args, **kwargs):
+            raise AssertionError("a home written by hand loaded the wiki's pages")
+
+        monkeypatch.setattr(repo, "list_pages", must_not_run)
+        monkeypatch.setattr(repo, "list_page_access_tags", must_not_run)
+
+        TenantWikiService.register_access_label_resolver(self.resolver({"public"}))
+        public_reader = self.service.get_page("acme", wiki_key="kb", path="/", user_identifier="dcanales")
+        TenantWikiService.register_access_label_resolver(self.resolver({"public", "board"}))
+        board_reader = self.service.get_page("acme", wiki_key="kb", path="/", user_identifier="ana")
+        as_file = self.service.get_page("acme", wiki_key="kb", path="index.md", user_identifier="dcanales")
+
+        # Not a page of the wiki and carrying no labels: its authors decide what
+        # it links to. A linked page the reader may not open says so when opened.
+        assert public_reader["status"] == "success"
+        assert public_reader["page"]["markdown"] == board_reader["page"]["markdown"]
+        assert "board/comp.md" in public_reader["page"]["markdown"]
+        assert public_reader["page"]["source_storage_key"].endswith("/kb/index.md")
+        assert as_file["page"]["markdown"] == public_reader["page"]["markdown"]
+
+    def test_a_generated_home_lists_only_what_the_reader_may_read(self):
+        root = "companies/acme/knowledge_wikis/kb"
+        self.write_storage(f"{root}/public/pricing.md", "---\ntitle: Pricing\n---\n# Pricing\n\nBands.\n")
+        self.write_storage(f"{root}/board/comp.md", "---\ntitle: Compensation\nsummary: Board pay bands\n---\n# Compensation\n")
+        self.write_access_manifest(root, {"public/pricing.md": ["public"], "board/comp.md": ["board"]})
+        self.configure_external_wiki("kb", root, access_control={"mode": "enforce"})
+        self.service.sync_wiki("acme", wiki_key="kb", root_storage_key=root)
         TenantWikiService.register_access_label_resolver(self.resolver({"public"}))
 
         home = self.service.get_page("acme", wiki_key="kb", path="/", user_identifier="dcanales")
 
+        # The generated list carries each page's title and summary, so it is
+        # built per reader and a withheld page leaks neither.
         assert home["status"] == "success"
         assert "public/pricing.md" in home["page"]["markdown"]
-        # The authored index.md links to a denied page, so it is replaced by a
-        # generated one listing only the visible pages.
         assert "board/comp.md" not in home["page"]["markdown"]
+        assert "Board pay bands" not in home["page"]["markdown"]
 
     def test_dry_run_serves_everything_and_only_reports(self, caplog):
         self.setup_labelled_wiki(mode="dry_run")
