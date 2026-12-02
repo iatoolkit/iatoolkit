@@ -561,7 +561,8 @@ class TestPromptService:
         assert PromptService.normalize_execution_timeout_value(0) is None
         assert PromptService.normalize_execution_timeout_value(True) is None
         assert PromptService.normalize_execution_timeout_value("600") == 600
-        assert PromptService.normalize_execution_timeout_value(5) == 30
+        assert PromptService.normalize_execution_timeout_value(5) == 5
+        assert PromptService.normalize_execution_timeout_value(1) == 1
         assert PromptService.normalize_execution_timeout_value(99999) == 3600
 
     def test_runtime_policy_carries_timeout_seconds(self):

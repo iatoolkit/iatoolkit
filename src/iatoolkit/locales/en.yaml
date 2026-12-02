@@ -2168,7 +2168,7 @@ ui:
     queue_tier_help: "Low priority agents run only after the normal agents queue is empty."
     timeout_seconds_label: "Execution timeout (seconds)"
     timeout_seconds_placeholder: "Default"
-    timeout_seconds_help: "Maximum time this agent can run as a task (30 to 3600 s). Leave empty to use the deployment default."
+    timeout_seconds_help: "Maximum time this agent can run as a task (1 to 3600 s). Leave empty to use the deployment default."
     runtime_provider_label: "Provider"
     runtime_provider_query_service: "Default (uses LLM query)"
     runtime_provider_openai_agents: "OpenAI Agents"

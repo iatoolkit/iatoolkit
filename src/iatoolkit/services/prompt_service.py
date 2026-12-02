@@ -61,7 +61,7 @@ class PromptService:
     QUEUE_TIER_DEFAULT = "default"
     QUEUE_TIER_LOW = "low"
     # Bounds for a per-agent execution timeout (runtime_policy.timeout_seconds).
-    EXECUTION_TIMEOUT_MIN_SECONDS = 30
+    EXECUTION_TIMEOUT_MIN_SECONDS = 1
     EXECUTION_TIMEOUT_MAX_SECONDS = 3600
     RUNTIME_PROVIDER_QUERY_SERVICE = PromptRuntimeProvider.QUERY_SERVICE.value
     RUNTIME_PROVIDER_OPENAI_AGENTS = PromptRuntimeProvider.OPENAI_AGENTS.value
