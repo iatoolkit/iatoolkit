@@ -8,6 +8,11 @@
  * what it returned. The receipt is read from what the turn recorded
  * (GET /api/queries/<id>/receipt), only when the panel opens.
  *
+ * When the company also turned on `parameters.chat_execution_receipt_summary`,
+ * the panel offers "Explicar en palabras": a system agent tells the steps in a
+ * few sentences (POST /api/queries/<id>/receipt/summary), each linking to the
+ * steps behind it. The steps stay below: the sentences never replace them.
+ *
  * A deployment or tenant can draw its own tools:
  *   window.IATReceiptRenderers['my_tool'] = (step) => element | null
  * The function returns a DOM/jQuery element shown as the step's detail, or
@@ -19,6 +24,7 @@
     global.IATReceiptRenderers = global.IATReceiptRenderers || {};
 
     const cache = new Map();
+    const explanations = new Map();
     let panel = null;
     let offcanvas = null;
     let current = null;
@@ -37,6 +43,10 @@
 
     function enabled() {
         return global.chatExecutionReceiptEnabled === true;
+    }
+
+    function summaryEnabled() {
+        return enabled() && global.chatExecutionReceiptSummaryEnabled === true;
     }
 
     /** What the person reads for a tool: its past-tense label, or its name made readable. */
@@ -70,6 +80,24 @@
         const base = (global.iatoolkit_base_url || '').replace(/\/+$/, '');
         const company = (global.companyShortName || '').replace(/^\/+|\/+$/g, '');
         return `${base}/${company}/api/queries/${encodeURIComponent(queryId)}/receipt`;
+    }
+
+    /** The explanation in words, written once and kept (here and on the server). */
+    async function loadExplanation(queryId) {
+        if (explanations.has(queryId)) return explanations.get(queryId);
+        const response = await fetch(`${receiptUrl(queryId)}/summary`, {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' }, body: '{}',
+        });
+        let data = null;
+        try { data = await response.json(); } catch (e) { data = null; }
+        if (!response.ok || !data || !data.explanation) {
+            const error = new Error(`explanation ${response.status}`);
+            error.userMessage = data && data.error_message;
+            throw error;
+        }
+        if (data.explanation.complete !== false) explanations.set(queryId, data.explanation);
+        return data.explanation;
     }
 
     async function load(queryId) {
@@ -142,7 +170,8 @@
 
     function renderStep(step) {
         const failed = step.status === 'error';
-        const item = $('<li>').addClass('receipt-step').toggleClass('is-error', failed);
+        const item = $('<li>').addClass('receipt-step').toggleClass('is-error', failed)
+            .attr('data-receipt-step', step.index);
         item.append($('<span>').addClass('receipt-step-index').text(step.index));
 
         const body = $('<div>').addClass('receipt-step-body');
@@ -194,9 +223,73 @@
         return block.append(list);
     }
 
+    // ------------------------------------------------------------- in words
+    function showStep(index) {
+        const step = panel.find(`[data-receipt-step="${Number(index)}"]`);
+        if (!step.length) return;
+        step[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        step.addClass('is-highlighted');
+        setTimeout(() => step.removeClass('is-highlighted'), 1600);
+    }
+
+    function renderSentences(block, explanation) {
+        block.empty().append($('<div>').addClass('receipt-section-title').text(t('receipt_summary_title', 'En palabras')));
+        const sentences = (explanation && explanation.sentences) || [];
+        if (explanation && explanation.complete === false) {
+            block.append($('<div>').addClass('receipt-explain-note').text(
+                t('receipt_summary_incomplete', 'No se pudo explicar con citas a los pasos. Revisa los pasos de abajo.')));
+        }
+        if (!sentences.length) return;
+        const list = $('<ul>').addClass('receipt-explain-list');
+        sentences.forEach((sentence) => {
+            const item = $('<li>').toggleClass('is-error', sentence.kind === 'error' || sentence.kind === 'stopped');
+            item.append($('<span>').text(sentence.text));
+            (sentence.steps || []).forEach((index) => {
+                item.append(' ', $('<button type="button">').addClass('receipt-cite')
+                    .text(t('receipt_summary_step', 'paso {n}', { n: index }))
+                    .on('click', () => showStep(index)));
+            });
+            list.append(item);
+        });
+        block.append(list);
+        if (explanation.complete !== false) {
+            block.append($('<div>').addClass('receipt-explain-note').text(
+                t('receipt_summary_note', 'Escrito por un modelo a partir de los pasos de abajo; cada frase enlaza a los pasos que la respaldan.')));
+        }
+    }
+
+    function renderExplain(queryId) {
+        const block = $('<div>').addClass('receipt-explain');
+        if (explanations.has(queryId)) {
+            renderSentences(block, explanations.get(queryId));
+            return block;
+        }
+        const trigger = $('<button type="button">').addClass('btn btn-sm btn-outline-primary receipt-explain-button')
+            .append($('<i>').addClass('bi bi-chat-left-text').attr('aria-hidden', 'true'),
+                $('<span>').text(t('receipt_summary_explain', 'Explicar en palabras')));
+        trigger.on('click', async () => {
+            trigger.prop('disabled', true);
+            block.find('.receipt-explain-status').remove();
+            const status = $('<div>').addClass('receipt-explain-status receipt-loading')
+                .text(t('receipt_summary_loading', 'Escribiendo la explicación…'));
+            block.append(status);
+            try {
+                const explanation = await loadExplanation(queryId);
+                if (current === queryId) renderSentences(block, explanation);
+            } catch (e) {
+                console.warn('receipt: could not explain', queryId, e);
+                trigger.prop('disabled', false);
+                status.removeClass('receipt-loading').addClass('receipt-error')
+                    .text(e.userMessage || t('receipt_summary_error', 'No se pudo escribir la explicación. Los pasos siguen abajo.'));
+            }
+        });
+        return block.append(trigger);
+    }
+
     function render(receipt) {
         const body = ensurePanel().find('.offcanvas-body').empty();
         body.append(renderSummary(receipt.summary || {}));
+        if (summaryEnabled() && (receipt.steps || []).length) body.append(renderExplain(receipt.query_id));
         const steps = $('<ol>').addClass('receipt-steps');
         (receipt.steps || []).forEach((step) => steps.append(renderStep(step)));
         body.append(steps);

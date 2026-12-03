@@ -920,6 +920,78 @@ li {
     color: #b02a37;
 }
 
+/* The receipt in words (BL-035, Fase 3): above the steps, each sentence citing them. */
+.receipt-explain {
+    margin-top: 0.75rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: 0.5rem;
+    background: #f5f8ff;
+    border: 1px solid #dbe4ff;
+}
+
+.receipt-explain:has(> .receipt-explain-button:only-child) {
+    padding: 0;
+    background: none;
+    border: 0;
+}
+
+.receipt-explain-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+}
+
+.receipt-explain .receipt-loading,
+.receipt-explain .receipt-error {
+    margin-top: 0.5rem;
+}
+
+.receipt-explain-list {
+    margin: 0;
+    padding-left: 1.1rem;
+    font-size: 0.85rem;
+    color: #212529;
+}
+
+.receipt-explain-list li + li {
+    margin-top: 0.3rem;
+}
+
+.receipt-explain-list li.is-error {
+    color: #b02a37;
+}
+
+.receipt-cite {
+    border: 0;
+    background: #e7edff;
+    color: #3451b2;
+    border-radius: 0.35rem;
+    padding: 0 0.35rem;
+    font-size: 0.72rem;
+    line-height: 1.5;
+    vertical-align: baseline;
+}
+
+.receipt-cite:hover,
+.receipt-cite:focus-visible {
+    background: #d3ddff;
+}
+
+.receipt-explain-note {
+    margin-top: 0.5rem;
+    font-size: 0.72rem;
+    color: #6c757d;
+}
+
+.receipt-step {
+    transition: background-color 0.4s ease;
+}
+
+.receipt-step.is-highlighted {
+    background: #fff3cd;
+}
+
 .memory-proposal {
     margin: 0.5rem 0 0.75rem;
     padding: 0.75rem;

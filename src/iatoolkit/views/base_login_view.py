@@ -103,6 +103,7 @@ class BaseLoginView(MethodView):
             llm_default_reasoning_effort=llm_default_reasoning_effort,
             chat_streaming=self.config_service.is_chat_streaming_enabled(company_short_name),
             chat_execution_receipt=self.config_service.is_chat_execution_receipt_enabled(company_short_name),
+            chat_execution_receipt_summary=self.config_service.is_chat_execution_receipt_summary_enabled(company_short_name),
         )
 
     def _trigger_warmup(self, company_short_name: str, trigger: str):

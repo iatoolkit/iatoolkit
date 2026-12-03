@@ -209,6 +209,7 @@
     window.chatStreamingEnabled = {{ (chat_streaming or false) | tojson }};
     // What an answer did to get there, when the company turns it on.
     window.chatExecutionReceiptEnabled = {{ (chat_execution_receipt or false) | tojson }};
+    window.chatExecutionReceiptSummaryEnabled = {{ (chat_execution_receipt_summary or false) | tojson }};
     // Conversations (BL-001): the one the URL opens, if any.
     window.initialConversationId = {{ (conversation_id | default(none)) | tojson }};
 
