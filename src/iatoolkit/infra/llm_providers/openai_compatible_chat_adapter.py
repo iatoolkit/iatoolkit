@@ -737,6 +737,17 @@ class OpenAICompatibleChatAdapter:
         except Exception:
             return payload
 
+    @classmethod
+    def _has_schema_map(cls, node: Any) -> bool:
+        """Whether a JSON schema has an `additionalProperties` that is a schema."""
+        if isinstance(node, dict):
+            if isinstance(node.get("additionalProperties"), dict):
+                return True
+            return any(cls._has_schema_map(value) for value in node.values())
+        if isinstance(node, list):
+            return any(cls._has_schema_map(value) for value in node)
+        return False
+
     def _build_tools_payload(self, tools: List[Dict]) -> Optional[List[Dict]]:
         if not tools:
             return None
@@ -763,12 +774,27 @@ class OpenAICompatibleChatAdapter:
             if tool.get("strict") is True and "strict" not in func_def:
                 func_def["strict"] = True
 
+            # A map (additionalProperties as a schema, iat_generate_excel's rows) is
+            # fine for OpenAI's strict mode, but providers behind these APIs reject
+            # it under strict (OpenRouter -> Azure: "Invalid tool parameters schema:
+            # invalid type: map, expected a boolean"). Such a tool goes without it.
+            if func_def.get("strict") is True and self._has_schema_map(func_def.get("parameters")):
+                func_def.pop("strict", None)
+
             compat_tool: Dict[str, Any] = {
                 "type": tool.get("type", "function"),
                 "function": func_def,
             }
 
             tools_payload.append(compat_tool)
+
+        # The same providers refuse strict and non-strict tools in one request
+        # ("Cannot use strict tool with non-strict tool in the same request"):
+        # when some tool cannot be strict, none is.
+        strict_flags = {tool["function"].get("strict") is True for tool in tools_payload}
+        if len(strict_flags) > 1:
+            for tool in tools_payload:
+                tool["function"].pop("strict", None)
 
         return tools_payload or None
 

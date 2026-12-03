@@ -219,3 +219,41 @@ class TestOpenAICompatibleChatAdapter:
         }
         assert content[2] == {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}
         assert len(content) == 3
+
+
+class TestStrictToolsWithAMap:
+    """OpenRouter -> Azure rejects strict with a map ("invalid type: map, expected a boolean")."""
+
+    ROWS = {"type": "object", "properties": {},
+            "additionalProperties": {"anyOf": [{"type": "string"}, {"type": "number"}]}}
+
+    def _payload(self, parameters):
+        adapter = OpenAICompatibleChatAdapter(MagicMock())
+        tool = {"type": "function", "name": "t", "description": "d", "parameters": parameters, "strict": True}
+        return adapter._build_tools_payload([tool])[0]["function"]
+
+    def test_a_tool_with_a_map_goes_without_strict(self):
+        parameters = {"type": "object", "properties": {"data": {"type": "array", "items": self.ROWS}},
+                      "required": ["data"], "additionalProperties": False}
+        assert "strict" not in self._payload(parameters)
+
+    def test_other_strict_tools_keep_it(self):
+        parameters = {"type": "object", "properties": {"q": {"type": "string"}},
+                      "required": ["q"], "additionalProperties": False}
+        assert self._payload(parameters)["strict"] is True
+
+    def test_strict_and_non_strict_are_never_mixed(self):
+        adapter = OpenAICompatibleChatAdapter(MagicMock())
+        plain = {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"],
+                 "additionalProperties": False}
+        with_map = {"type": "object", "properties": {"data": {"type": "array", "items": self.ROWS}},
+                    "required": ["data"], "additionalProperties": False}
+        tools = [{"type": "function", "name": "a", "parameters": plain, "strict": True},
+                 {"type": "function", "name": "b", "parameters": with_map, "strict": True}]
+        payload = adapter._build_tools_payload(tools)
+        assert all("strict" not in tool["function"] for tool in payload)
+
+        # All strict stays strict.
+        payload = adapter._build_tools_payload([tools[0], {**tools[0], "name": "c"}])
+        assert all(tool["function"]["strict"] is True for tool in payload)
+
