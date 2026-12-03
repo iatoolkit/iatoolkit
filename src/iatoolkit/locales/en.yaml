@@ -2954,6 +2954,8 @@ ui:
     stop: "Stop"
 
 errors:
+  receipt:
+    not_found: "No details are available for this answer."
   conversations:
     not_found: "The conversation does not exist."
     empty_title: "The title cannot be empty."

@@ -1448,6 +1448,19 @@ class ConfigurationService:
             return True
         return parameters.get("chat_streaming") is not False
 
+    def is_chat_execution_receipt_enabled(self, company_short_name: str) -> bool:
+        """Whether the chat shows, under an answer, what it did to get there (the
+        execution receipt). Off unless company.yaml sets
+        `parameters.chat_execution_receipt: true`: it shows the tools' arguments,
+        SQL included, which a company may not want its users to see."""
+        try:
+            parameters = self.get_configuration(company_short_name, "parameters") or {}
+        except Exception:
+            return False
+        if not isinstance(parameters, dict):
+            return False
+        return parameters.get("chat_execution_receipt") is True
+
     def get_llm_configuration(self, company_short_name: str):
         """
         Convenience helper to obtain the 'llm' configuration block for a company.

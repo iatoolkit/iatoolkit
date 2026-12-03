@@ -2969,6 +2969,8 @@ ui:
     stop: "Detener"
 
 errors:
+  receipt:
+    not_found: "No hay detalle disponible para esta respuesta."
   conversations:
     not_found: "La conversación no existe."
     empty_title: "El título no puede quedar vacío."

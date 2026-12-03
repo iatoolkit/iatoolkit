@@ -36,6 +36,14 @@ class LLMQueryRepo:
         self.session.commit()
         return query
 
+    def get_query_for_user(self, company_id: int, query_id: int, user_identifier: str) -> LLMQuery | None:
+        """One turn of the company, only if this person asked it."""
+        return (self.session.query(LLMQuery)
+                .filter(LLMQuery.company_id == company_id,
+                        LLMQuery.id == query_id,
+                        LLMQuery.user_identifier == user_identifier)
+                .first())
+
     #: iat_queries.prompt_name of the platform's own model calls (system agents,
     #: see system_agent_catalog.PROMPT_NAME_PREFIX). Restated here because the
     #: catalog sits above the repositories.
