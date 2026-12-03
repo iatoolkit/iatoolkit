@@ -3152,6 +3152,7 @@ js_messages:
   receipt_note: "Generado a partir de lo que registró la ejecución, no de lo que el agente dice de sí mismo."
   receipt_summary_explain: "Explicar en palabras"
   receipt_summary_title: "En palabras"
+  receipt_summary_hint: "La IA resume estos pasos en pocas frases, citando cada uno."
   receipt_summary_loading: "Escribiendo la explicación…"
   receipt_summary_error: "No se pudo escribir la explicación. Los pasos siguen abajo."
   receipt_summary_incomplete: "No se pudo explicar con citas a los pasos. Revisa los pasos de abajo."

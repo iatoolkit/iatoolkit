@@ -233,7 +233,9 @@
     }
 
     function renderSentences(block, explanation) {
-        block.empty().append($('<div>').addClass('receipt-section-title').text(t('receipt_summary_title', 'En palabras')));
+        block.empty().addClass('has-sentences').append($('<div>').addClass('receipt-explain-title').append(
+            $('<i>').addClass('bi bi-stars').attr('aria-hidden', 'true'),
+            $('<span>').text(t('receipt_summary_title', 'En palabras'))));
         const sentences = (explanation && explanation.sentences) || [];
         if (explanation && explanation.complete === false) {
             block.append($('<div>').addClass('receipt-explain-note').text(
@@ -264,9 +266,14 @@
             renderSentences(block, explanations.get(queryId));
             return block;
         }
-        const trigger = $('<button type="button">').addClass('btn btn-sm btn-outline-primary receipt-explain-button')
-            .append($('<i>').addClass('bi bi-chat-left-text').attr('aria-hidden', 'true'),
-                $('<span>').text(t('receipt_summary_explain', 'Explicar en palabras')));
+        const trigger = $('<button type="button">').addClass('receipt-explain-button')
+            .append(
+                $('<span>').addClass('receipt-explain-icon').append($('<i>').addClass('bi bi-stars').attr('aria-hidden', 'true')),
+                $('<span>').addClass('receipt-explain-text').append(
+                    $('<span>').addClass('receipt-explain-label').text(t('receipt_summary_explain', 'Explicar en palabras')),
+                    $('<span>').addClass('receipt-explain-hint').text(
+                        t('receipt_summary_hint', 'La IA resume estos pasos en pocas frases, citando cada uno.'))),
+                $('<i>').addClass('bi bi-arrow-right-short receipt-explain-arrow').attr('aria-hidden', 'true'));
         trigger.on('click', async () => {
             trigger.prop('disabled', true);
             block.find('.receipt-explain-status').remove();

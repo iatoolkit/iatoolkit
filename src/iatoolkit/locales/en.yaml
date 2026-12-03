@@ -3133,6 +3133,7 @@ js_messages:
   receipt_note: "Built from what the execution recorded, not from what the agent says about itself."
   receipt_summary_explain: "Explain in words"
   receipt_summary_title: "In words"
+  receipt_summary_hint: "AI sums up these steps in a few sentences, citing each one."
   receipt_summary_loading: "Writing the explanation…"
   receipt_summary_error: "The explanation could not be written. The steps are still below."
   receipt_summary_incomplete: "It could not be explained with citations to the steps. Check the steps below."

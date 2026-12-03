@@ -920,26 +920,98 @@ li {
     color: #b02a37;
 }
 
-/* The receipt in words (BL-035, Fase 3): above the steps, each sentence citing them. */
-.receipt-explain {
-    margin-top: 0.75rem;
-    padding: 0.65rem 0.75rem;
-    border-radius: 0.5rem;
-    background: #f5f8ff;
-    border: 1px solid #dbe4ff;
+/* The receipt in words (BL-035, Fase 3): above the steps, each sentence citing them.
+   Tinted with the company's primary color, with the sparkles the chat uses for AI. */
+.receipt-panel {
+    --receipt-ai: var(--brand-primary-color, #4f46e5);
+    --receipt-ai-soft: color-mix(in srgb, var(--receipt-ai) 7%, #ffffff);
+    --receipt-ai-line: color-mix(in srgb, var(--receipt-ai) 22%, #ffffff);
 }
 
-.receipt-explain:has(> .receipt-explain-button:only-child) {
-    padding: 0;
-    background: none;
-    border: 0;
+.receipt-explain {
+    margin-top: 0.85rem;
+}
+
+.receipt-explain.has-sentences {
+    padding: 0.75rem 0.85rem;
+    border-radius: 0.65rem;
+    background: var(--receipt-ai-soft);
+    border: 1px solid var(--receipt-ai-line);
 }
 
 .receipt-explain-button {
-    display: inline-flex;
+    width: 100%;
+    display: flex;
     align-items: center;
-    gap: 0.35rem;
-    font-size: 0.8rem;
+    gap: 0.7rem;
+    padding: 0.7rem 0.8rem;
+    text-align: left;
+    border-radius: 0.65rem;
+    border: 1px solid var(--receipt-ai-line);
+    background: linear-gradient(135deg, var(--receipt-ai-soft), #ffffff);
+    color: #212529;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.receipt-explain-button:hover:not(:disabled),
+.receipt-explain-button:focus-visible {
+    border-color: var(--receipt-ai);
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--receipt-ai) 18%, transparent);
+    transform: translateY(-1px);
+    outline: none;
+}
+
+.receipt-explain-button:disabled {
+    opacity: 0.7;
+    cursor: progress;
+}
+
+.receipt-explain-icon {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.55rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--receipt-ai);
+    color: var(--brand-text-on-primary, #ffffff);
+    font-size: 1rem;
+}
+
+.receipt-explain-button:disabled .receipt-explain-icon i {
+    animation: receipt-ai-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes receipt-ai-pulse {
+    50% { opacity: 0.45; transform: scale(0.88); }
+}
+
+.receipt-explain-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+}
+
+.receipt-explain-label {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--receipt-ai);
+}
+
+.receipt-explain-hint {
+    margin-top: 0.15rem;
+    font-size: 0.75rem;
+    color: #6c757d;
+}
+
+.receipt-explain-arrow {
+    flex: none;
+    font-size: 1.35rem;
+    color: var(--receipt-ai);
 }
 
 .receipt-explain .receipt-loading,
@@ -947,15 +1019,28 @@ li {
     margin-top: 0.5rem;
 }
 
+.receipt-explain-title {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-bottom: 0.45rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--receipt-ai);
+}
+
 .receipt-explain-list {
     margin: 0;
     padding-left: 1.1rem;
-    font-size: 0.85rem;
+    font-size: 0.88rem;
+    line-height: 1.45;
     color: #212529;
 }
 
 .receipt-explain-list li + li {
-    margin-top: 0.3rem;
+    margin-top: 0.35rem;
 }
 
 .receipt-explain-list li.is-error {
@@ -964,8 +1049,8 @@ li {
 
 .receipt-cite {
     border: 0;
-    background: #e7edff;
-    color: #3451b2;
+    background: color-mix(in srgb, var(--receipt-ai) 14%, #ffffff);
+    color: var(--receipt-ai);
     border-radius: 0.35rem;
     padding: 0 0.35rem;
     font-size: 0.72rem;
@@ -975,7 +1060,7 @@ li {
 
 .receipt-cite:hover,
 .receipt-cite:focus-visible {
-    background: #d3ddff;
+    background: color-mix(in srgb, var(--receipt-ai) 24%, #ffffff);
 }
 
 .receipt-explain-note {
