@@ -1461,6 +1461,20 @@ class ConfigurationService:
             return False
         return parameters.get("chat_execution_receipt") is True
 
+    def is_chat_execution_receipt_summary_enabled(self, company_short_name: str) -> bool:
+        """Whether the receipt offers "Explain in words": a system agent tells in
+        a few sentences what the steps did (BL-035, Fase 3). It costs a model
+        call, so it has its own switch: off unless company.yaml sets
+        `parameters.chat_execution_receipt_summary: true`, and only with the
+        receipt itself on."""
+        if not self.is_chat_execution_receipt_enabled(company_short_name):
+            return False
+        try:
+            parameters = self.get_configuration(company_short_name, "parameters") or {}
+        except Exception:
+            return False
+        return isinstance(parameters, dict) and parameters.get("chat_execution_receipt_summary") is True
+
     def get_llm_configuration(self, company_short_name: str):
         """
         Convenience helper to obtain the 'llm' configuration block for a company.

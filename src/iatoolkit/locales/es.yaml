@@ -2971,6 +2971,7 @@ ui:
 errors:
   receipt:
     not_found: "No hay detalle disponible para esta respuesta."
+    summary_unavailable: "La explicación en palabras no está disponible ahora."
   conversations:
     not_found: "La conversación no existe."
     empty_title: "El título no puede quedar vacío."
@@ -3086,6 +3087,13 @@ services:
   mail_change_password: "se envio mail para cambio de clave"
   generated_by_iatoolkit: "Documento generado por IAToolkit"
 
+receipt_summary:
+  failed_step: "El paso {step} terminó con error."
+  stopped:
+    repeated_tool_failures: "Las herramientas fallaron varias veces seguidas y el asistente respondió sin ellas."
+    tool_budget_exhausted: "El asistente llegó al máximo de pasos permitidos y respondió con lo que tenía."
+    other: "El asistente se detuvo antes de terminar sus pasos."
+
 rag:
   ingestion:
     duplicate: "El documento '{filename}' ya existe para la empresa '{company_short_name}'. Omitiendo ingesta."
@@ -3140,7 +3148,15 @@ js_messages:
   receipt_status_ok: "ok"
   receipt_status_error: "error"
   receipt_stop_repeated_tool_failures: "Las tools fallaron varias veces seguidas y el agente respondió sin ellas."
+  receipt_stop_tool_budget_exhausted: "El agente llegó al máximo de llamadas a tools y respondió con lo que tenía."
   receipt_note: "Generado a partir de lo que registró la ejecución, no de lo que el agente dice de sí mismo."
+  receipt_summary_explain: "Explicar en palabras"
+  receipt_summary_title: "En palabras"
+  receipt_summary_loading: "Escribiendo la explicación…"
+  receipt_summary_error: "No se pudo escribir la explicación. Los pasos siguen abajo."
+  receipt_summary_incomplete: "No se pudo explicar con citas a los pasos. Revisa los pasos de abajo."
+  receipt_summary_step: "paso {n}"
+  receipt_summary_note: "Escrito por un modelo a partir de los pasos de abajo; cada frase enlaza a los pasos que la respaldan."
   receipt_source_table: "Tabla"
   receipt_source_document: "Documento"
   receipt_source_wiki_page: "Página de wiki"

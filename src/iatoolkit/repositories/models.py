@@ -840,6 +840,26 @@ class LLMQuery(Base):
         return {column.key: getattr(self, column.key) for column in class_mapper(self.__class__).columns}
 
 
+class QueryExplanation(Base):
+    """What a turn did, told in a few sentences by the execution_explainer system
+    agent (BL-035, Fase 3). Kept so the explanation is written once per turn and
+    language; the turn itself (iat_queries) stays as recorded."""
+    __tablename__ = 'iat_query_explanations'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    query_id = Column(Integer, ForeignKey(f'{ORM_SCHEMA}.iat_queries.id', ondelete='CASCADE'), nullable=False)
+    company_id = Column(Integer, ForeignKey(f'{ORM_SCHEMA}.iat_companies.id', ondelete='CASCADE'), nullable=False)
+    language = Column(String(16), nullable=False)
+    model = Column(String, nullable=True)
+    # [{"text": str, "steps": [int, ...], "kind": "model" | "error" | "stopped"}]
+    sentences = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('query_id', 'language', name='uq_iat_query_explanations_query_language'),
+    )
+
+
 class Conversation(Base):
     """A chat conversation a person can come back to (BL-001).
 

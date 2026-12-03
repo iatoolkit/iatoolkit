@@ -354,3 +354,35 @@ agents:
       additionalProperties: false
     inputs: [question, answer]
     default_model: null
+
+  - key: execution_explainer
+    name: Explicación de una respuesta
+    name_en: Answer explanation
+    description: >-
+      (Chat) Cuenta en pocas frases cómo se obtuvo una respuesta a partir de los pasos que quedaron
+      registrados (el recibo "Cómo se obtuvo"). Cada frase cita los pasos que la respaldan.
+    description_en: >-
+      (Chat) Tells in a few sentences how an answer was obtained from the steps that were recorded
+      (the "How it was obtained" receipt). Each sentence cites the steps behind it.
+    module: chat
+    prompt: execution_explainer.prompt
+    output_schema:
+      type: object
+      properties:
+        sentences:
+          type: array
+          items:
+            type: object
+            properties:
+              text:
+                type: string
+              steps:
+                type: array
+                items:
+                  type: integer
+            required: [text, steps]
+            additionalProperties: false
+      required: [sentences]
+      additionalProperties: false
+    inputs: [question, receipt, language]
+    default_model: null

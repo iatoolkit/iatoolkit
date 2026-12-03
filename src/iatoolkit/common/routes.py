@@ -16,7 +16,7 @@ def register_views(app):
 
     from iatoolkit.views.init_context_api_view import InitContextApiView
     from iatoolkit.views.conversations_api_view import ConversationsApiView
-    from iatoolkit.views.query_receipt_api_view import QueryReceiptApiView
+    from iatoolkit.views.query_receipt_api_view import QueryReceiptApiView, QueryReceiptSummaryApiView
     from iatoolkit.views.llmquery_api_view import LLMQueryApiView
     from iatoolkit.views.llmquery_stream_api_view import LLMQueryStreamApiView
     from iatoolkit.views.signup_view import SignupView
@@ -211,6 +211,8 @@ def register_views(app):
     # What an answer did to get there (execution receipt)
     app.add_url_rule('/<company_short_name>/api/queries/<int:query_id>/receipt',
                      view_func=QueryReceiptApiView.as_view('query_receipt_api'), methods=['GET'])
+    app.add_url_rule('/<company_short_name>/api/queries/<int:query_id>/receipt/summary',
+                     view_func=QueryReceiptSummaryApiView.as_view('query_receipt_summary_api'), methods=['POST'])
     app.add_url_rule('/<company_short_name>/api/help-content', view_func=HelpContentApiView.as_view('help-content'))
     memory_view = MemoryApiView.as_view('memory_api')
     app.add_url_rule('/<company_short_name>/api/memory', view_func=memory_view, methods=['GET', 'POST'])

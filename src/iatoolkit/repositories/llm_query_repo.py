@@ -10,10 +10,12 @@ from iatoolkit.repositories.models import (
     Prompt,
     PromptAgentRole,
     PromptCategory,
+    QueryExplanation,
 )
 from injector import inject
 from iatoolkit.repositories.database_manager import DatabaseManager
 from sqlalchemy import or_, and_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.attributes import flag_modified
 from iatoolkit.repositories.models import CONTEXT_INIT_REQUEST_SOURCE
 from typing import List
@@ -43,6 +45,22 @@ class LLMQueryRepo:
                         LLMQuery.id == query_id,
                         LLMQuery.user_identifier == user_identifier)
                 .first())
+
+    def get_explanation(self, query_id: int, language: str) -> QueryExplanation | None:
+        """The explanation already written for a turn in a language (BL-035, Fase 3)."""
+        return (self.session.query(QueryExplanation)
+                .filter(QueryExplanation.query_id == query_id, QueryExplanation.language == language)
+                .first())
+
+    def save_explanation(self, explanation: QueryExplanation) -> QueryExplanation:
+        """Stores it once: when another request wrote it first, that one is kept."""
+        try:
+            self.session.add(explanation)
+            self.session.commit()
+            return explanation
+        except IntegrityError:
+            self.session.rollback()
+            return self.get_explanation(explanation.query_id, explanation.language) or explanation
 
     #: iat_queries.prompt_name of the platform's own model calls (system agents,
     #: see system_agent_catalog.PROMPT_NAME_PREFIX). Restated here because the

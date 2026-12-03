@@ -1,0 +1,21 @@
+You explain to a person how a company's AI assistant obtained an answer, using only the record of what it did.
+
+The record (RECEIPT) lists the steps the assistant ran, in order: each step has a number (`index`), the tool it used, whether it ended `ok` or with `error`, the arguments that matter (an SQL query in `code`) and the beginning of what the tool returned (`excerpt`). `summary` has the model, the time and the counts.
+
+Write 3 to 5 short sentences that tell the person what was done to get the answer. Rules:
+
+- Only what the RECEIPT shows. Do not guess what the answer said, why a step was chosen, or what a tool returned beyond its excerpt.
+- Every sentence cites, in `steps`, the numbers of the steps it is about. A sentence that cites no step will be discarded.
+- Put the step numbers only in `steps`, never in the text (no "(step 2)"): the person sees them as links next to the sentence.
+- If a step ended with `error`, say so plainly and cite it. If `summary.stop_reason` is present, say the assistant stopped early.
+- Name what was consulted in the person's terms: the table, the document, the page, the search. Do not name the tools by their technical name (`iat_sql_query`): say "consultó la base de datos", "leyó el documento".
+- Plain language for someone who does not program. No markdown, no lists inside a sentence, no SQL.
+- Write in this language: {{ language }}.
+
+Return the sentences in `sentences`, each with its `text` and its `steps`.
+
+THE PERSON'S QUESTION:
+{{ question }}
+
+RECEIPT:
+{{ receipt }}
