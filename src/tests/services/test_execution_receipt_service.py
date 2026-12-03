@@ -60,6 +60,8 @@ class TestBuild:
             stats={"tool_loop_stop_reason": "repeated_tool_failures"}))
 
         assert receipt["steps"][0]["status"] == "error"
+        # What failed was not used: it is not a source.
+        assert receipt["sources"] == []
         assert receipt["summary"]["tool_error_count"] == 1
         assert receipt["summary"]["stop_reason"] == "repeated_tool_failures"
         # No response_time in stats: the turn's own answer_time.

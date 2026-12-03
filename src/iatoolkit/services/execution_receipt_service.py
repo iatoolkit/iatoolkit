@@ -161,6 +161,9 @@ class ExecutionReceiptService:
     def _sources(steps: list[dict]) -> list[dict]:
         seen, sources = set(), []
         for step in steps:
+            if step["status"] == "error":
+                # A document that was not found was not used.
+                continue
             for source in step.get("sources") or []:
                 key = (source.get("kind"), str(source.get("label") or "").lower())
                 if key in seen or not source.get("label"):

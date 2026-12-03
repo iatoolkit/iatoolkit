@@ -112,9 +112,11 @@
         if (summary.response_time_s !== undefined) row.append(chip(`${formatNumber(summary.response_time_s)} s`));
         if (summary.total_tokens) row.append(chip(t('receipt_tokens', '{n} tokens', { n: formatNumber(summary.total_tokens) })));
         if (summary.cost_usd !== undefined) row.append(chip(`US$ ${formatNumber(summary.cost_usd, 4)}`));
-        row.append(chip(t('receipt_tools', '{n} tools', { n: summary.tool_call_count || 0 })));
-        if (summary.tool_error_count) {
-            row.append(chip(t('receipt_errors', '{n} errores', { n: summary.tool_error_count }), 'is-error'));
+        const tools = summary.tool_call_count || 0;
+        row.append(chip(tools === 1 ? t('receipt_tools_one', '1 tool') : t('receipt_tools', '{n} tools', { n: tools })));
+        const errors = summary.tool_error_count || 0;
+        if (errors) {
+            row.append(chip(errors === 1 ? t('receipt_errors_one', '1 error') : t('receipt_errors', '{n} errores', { n: errors }), 'is-error'));
         }
         const block = $('<div>').append(row);
         if (summary.stop_reason) {
