@@ -3145,6 +3145,8 @@ js_messages:
   receipt_sources: "Fuentes usadas"
   receipt_show_result: "Ver resultado"
   receipt_hide_result: "Ocultar resultado"
+  receipt_show_code: "Ver consulta completa"
+  receipt_hide_code: "Mostrar menos"
   receipt_status_ok: "ok"
   receipt_status_error: "error"
   receipt_stop_repeated_tool_failures: "Las tools fallaron varias veces seguidas y el agente respondió sin ellas."

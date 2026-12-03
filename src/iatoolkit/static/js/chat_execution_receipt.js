@@ -24,6 +24,9 @@
     global.IATReceiptRenderers = global.IATReceiptRenderers || {};
 
     const cache = new Map();
+    // How much of a query a step shows before "Ver consulta completa".
+    const CODE_PREVIEW_LINES = 8;
+    const CODE_PREVIEW_CHARS = 480;
     const explanations = new Map();
     let panel = null;
     let offcanvas = null;
@@ -163,7 +166,26 @@
             ));
         });
         if (step.code && step.code.text) {
-            detail.append($('<pre>').addClass('receipt-code').append($('<code>').text(step.code.text)));
+            const code = $('<pre>').addClass('receipt-code').append($('<code>').text(step.code.text));
+            detail.append(code);
+            // A long query is shown cut, not in a box that scrolls inside the panel.
+            const lines = step.code.text.split('\n').length;
+            if (lines > CODE_PREVIEW_LINES || step.code.text.length > CODE_PREVIEW_CHARS) {
+                code.addClass('is-collapsed');
+                const toggle = $('<button type="button">').addClass('receipt-toggle')
+                    .attr('aria-expanded', 'false')
+                    .append($('<i>').addClass('bi bi-chevron-down').attr('aria-hidden', 'true'),
+                        $('<span>').text(t('receipt_show_code', 'Ver consulta completa')));
+                toggle.on('click', () => {
+                    const open = code.hasClass('is-collapsed');
+                    code.toggleClass('is-collapsed', !open);
+                    toggle.attr('aria-expanded', open ? 'true' : 'false');
+                    toggle.find('i').attr('class', open ? 'bi bi-chevron-up' : 'bi bi-chevron-down');
+                    toggle.find('span').text(open ? t('receipt_hide_code', 'Mostrar menos')
+                        : t('receipt_show_code', 'Ver consulta completa'));
+                });
+                detail.append(toggle);
+            }
         }
         return detail;
     }

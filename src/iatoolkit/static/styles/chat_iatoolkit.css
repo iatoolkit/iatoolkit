@@ -872,6 +872,8 @@ li {
     overflow-wrap: anywhere;
 }
 
+/* No box scrolls inside the panel: a long query is cut with a fade and opens
+   whole ("Ver consulta completa"); the panel is the only scroll. */
 .receipt-code,
 .receipt-excerpt {
     margin: 0.4rem 0 0;
@@ -881,8 +883,18 @@ li {
     font-size: 0.75rem;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    max-height: 320px;
-    overflow: auto;
+    overflow: visible;
+}
+
+.receipt-code.is-collapsed {
+    max-height: 11.5em;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent);
+    mask-image: linear-gradient(to bottom, #000 65%, transparent);
+}
+
+.receipt-panel .offcanvas-body {
+    overscroll-behavior: contain;
 }
 
 .receipt-toggle {
