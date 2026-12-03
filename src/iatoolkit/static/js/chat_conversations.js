@@ -290,6 +290,8 @@
                 const activity = chatStream && chatStream.savedActivity ? chatStream.savedActivity(message.activity) : null;
                 global.processBotResponse({
                     answer: message.answer || '', parts: message.parts || [], assistant_message_id: message.id,
+                    query_id: message.query_id || null,
+                    tool_call_count: ((message.activity && message.activity.tools) || []).length,
                 }, { activity });
             } else {
                 const error = $('<div>').addClass('error-section')

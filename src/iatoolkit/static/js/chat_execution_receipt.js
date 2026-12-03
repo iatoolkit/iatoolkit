@@ -1,0 +1,249 @@
+/**
+ * What an answer did to get there (the execution receipt).
+ *
+ * Under an answer that used tools, when the company turned it on
+ * (`parameters.chat_execution_receipt`), a link "Cómo se obtuvo · N pasos"
+ * opens a side panel with the turn's steps in order: each tool, how it ended,
+ * the arguments that matter (SQL in a code block) and, folded, the start of
+ * what it returned. The receipt is read from what the turn recorded
+ * (GET /api/queries/<id>/receipt), only when the panel opens.
+ *
+ * A deployment or tenant can draw its own tools:
+ *   window.IATReceiptRenderers['my_tool'] = (step) => element | null
+ * The function returns a DOM/jQuery element shown as the step's detail, or
+ * null for the default.
+ */
+(function (global) {
+    'use strict';
+
+    global.IATReceiptRenderers = global.IATReceiptRenderers || {};
+
+    const cache = new Map();
+    let panel = null;
+    let offcanvas = null;
+    let current = null;
+
+    function t(key, fallback, values) {
+        let text = fallback;
+        if (typeof global.t_js === 'function') {
+            const value = global.t_js(key);
+            if (value && value !== key) text = value;
+        }
+        if (values) {
+            Object.keys(values).forEach((name) => { text = text.split(`{${name}}`).join(values[name]); });
+        }
+        return text;
+    }
+
+    function enabled() {
+        return global.chatExecutionReceiptEnabled === true;
+    }
+
+    /** What the person reads for a tool: its past-tense label, or its name made readable. */
+    function toolLabel(name) {
+        const raw = String(name || '').trim();
+        const label = t('receipt_tool_' + raw, null);
+        if (label) return label;
+        const readable = raw.replace(/^iat_/, '').replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
+        return readable ? readable.charAt(0).toUpperCase() + readable.slice(1) : raw;
+    }
+
+    function fieldLabel(name) {
+        const readable = String(name || '').replace(/[_\-.]+/g, ' ').trim();
+        return readable ? readable.charAt(0).toUpperCase() + readable.slice(1) : '';
+    }
+
+    /** A number in the chat's language: the page's lang is fixed, the translations are not. */
+    function formatNumber(value, decimals) {
+        const number = Number(value) || 0;
+        const [whole, fraction] = (decimals === undefined ? String(Math.round(number)) : number.toFixed(decimals)).split('.');
+        const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, t('receipt_thousands_separator', '.'));
+        return fraction ? `${grouped}${t('receipt_decimal_separator', ',')}${fraction}` : grouped;
+    }
+
+    function formatMs(ms) {
+        const seconds = (Number(ms) || 0) / 1000;
+        return seconds < 60 ? `${formatNumber(seconds, 1)} s` : `${Math.round(seconds)} s`;
+    }
+
+    function receiptUrl(queryId) {
+        const base = (global.iatoolkit_base_url || '').replace(/\/+$/, '');
+        const company = (global.companyShortName || '').replace(/^\/+|\/+$/g, '');
+        return `${base}/${company}/api/queries/${encodeURIComponent(queryId)}/receipt`;
+    }
+
+    async function load(queryId) {
+        if (cache.has(queryId)) return cache.get(queryId);
+        const response = await fetch(receiptUrl(queryId), { method: 'GET', credentials: 'include' });
+        if (!response.ok) throw new Error(`receipt ${response.status}`);
+        const data = await response.json();
+        const receipt = data && data.receipt;
+        if (!receipt) throw new Error('receipt missing');
+        cache.set(queryId, receipt);
+        return receipt;
+    }
+
+    // ------------------------------------------------------------------ panel
+    function ensurePanel() {
+        if (panel) return panel;
+        panel = $(`
+            <div class="offcanvas offcanvas-end receipt-panel" tabindex="-1" aria-labelledby="receipt-panel-title">
+                <div class="offcanvas-header">
+                    <h5 class="offcanvas-title" id="receipt-panel-title"></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+                </div>
+                <div class="offcanvas-body"></div>
+            </div>
+        `);
+        panel.find('.offcanvas-title').text(t('receipt_title', 'Cómo se obtuvo'));
+        panel.find('.btn-close').attr('aria-label', t('receipt_close', 'Cerrar'));
+        $('body').append(panel);
+        offcanvas = new bootstrap.Offcanvas(panel[0]);
+        return panel;
+    }
+
+    function chip(text, extraClass) {
+        return $('<span>').addClass('receipt-chip').addClass(extraClass || '').text(text);
+    }
+
+    function renderSummary(summary) {
+        const row = $('<div>').addClass('receipt-summary');
+        if (summary.model) row.append(chip(summary.model));
+        if (summary.response_time_s !== undefined) row.append(chip(`${formatNumber(summary.response_time_s)} s`));
+        if (summary.total_tokens) row.append(chip(t('receipt_tokens', '{n} tokens', { n: formatNumber(summary.total_tokens) })));
+        if (summary.cost_usd !== undefined) row.append(chip(`US$ ${formatNumber(summary.cost_usd, 4)}`));
+        row.append(chip(t('receipt_tools', '{n} tools', { n: summary.tool_call_count || 0 })));
+        if (summary.tool_error_count) {
+            row.append(chip(t('receipt_errors', '{n} errores', { n: summary.tool_error_count }), 'is-error'));
+        }
+        const block = $('<div>').append(row);
+        if (summary.stop_reason) {
+            const reason = t('receipt_stop_' + summary.stop_reason, summary.stop_reason);
+            block.append($('<div>').addClass('receipt-stop').text(reason));
+        }
+        return block;
+    }
+
+    function renderDefaultDetail(step) {
+        const detail = $('<div>');
+        (step.fields || []).forEach((field) => {
+            detail.append($('<div>').addClass('receipt-field').append(
+                $('<span>').addClass('receipt-field-name').text(fieldLabel(field.name)),
+                $('<span>').addClass('receipt-field-value').text(field.value)
+            ));
+        });
+        if (step.code && step.code.text) {
+            detail.append($('<pre>').addClass('receipt-code').append($('<code>').text(step.code.text)));
+        }
+        return detail;
+    }
+
+    function renderStep(step) {
+        const failed = step.status === 'error';
+        const item = $('<li>').addClass('receipt-step').toggleClass('is-error', failed);
+        item.append($('<span>').addClass('receipt-step-index').text(step.index));
+
+        const body = $('<div>').addClass('receipt-step-body');
+        const header = $('<div>').addClass('receipt-step-header');
+        header.append($('<span>').addClass('receipt-step-title').text(toolLabel(step.tool)).attr('title', step.tool));
+        header.append($('<span>').addClass('receipt-step-status')
+            .text(`${t(failed ? 'receipt_status_error' : 'receipt_status_ok', failed ? 'error' : 'ok')} · ${formatMs(step.ms)}`));
+        body.append(header);
+
+        let custom = null;
+        const renderer = global.IATReceiptRenderers[step.tool];
+        if (typeof renderer === 'function') {
+            try {
+                custom = renderer(step);
+            } catch (e) {
+                console.warn('receipt renderer failed for', step.tool, e);
+            }
+        }
+        body.append(custom ? $(custom) : renderDefaultDetail(step));
+
+        if (step.excerpt) {
+            const excerpt = $('<pre>').addClass('receipt-excerpt').text(step.excerpt).hide();
+            const toggle = $('<button type="button">').addClass('receipt-toggle')
+                .attr('aria-expanded', 'false')
+                .append($('<i>').addClass('bi bi-chevron-down').attr('aria-hidden', 'true'),
+                    $('<span>').text(t('receipt_show_result', 'Ver resultado')));
+            toggle.on('click', () => {
+                const open = !excerpt.is(':visible');
+                excerpt.toggle(open);
+                toggle.attr('aria-expanded', open ? 'true' : 'false');
+                toggle.find('i').attr('class', open ? 'bi bi-chevron-up' : 'bi bi-chevron-down');
+                toggle.find('span').text(open ? t('receipt_hide_result', 'Ocultar resultado') : t('receipt_show_result', 'Ver resultado'));
+            });
+            body.append(toggle, excerpt);
+        }
+        item.append(body);
+        return item;
+    }
+
+    function renderSources(sources) {
+        if (!sources || !sources.length) return null;
+        const block = $('<div>').addClass('receipt-sources');
+        block.append($('<div>').addClass('receipt-section-title').text(t('receipt_sources', 'Fuentes usadas')));
+        const list = $('<div>').addClass('receipt-source-list');
+        sources.forEach((source) => {
+            const kind = t('receipt_source_' + source.kind, source.kind);
+            list.append(chip(`${kind}: ${source.label}`).attr('title', kind));
+        });
+        return block.append(list);
+    }
+
+    function render(receipt) {
+        const body = ensurePanel().find('.offcanvas-body').empty();
+        body.append(renderSummary(receipt.summary || {}));
+        const steps = $('<ol>').addClass('receipt-steps');
+        (receipt.steps || []).forEach((step) => steps.append(renderStep(step)));
+        body.append(steps);
+        const sources = renderSources(receipt.sources);
+        if (sources) body.append(sources);
+        body.append($('<div>').addClass('receipt-note').text(
+            t('receipt_note', 'Generado a partir de lo que registró la ejecución, no de lo que el agente dice de sí mismo.')));
+    }
+
+    async function open(queryId) {
+        ensurePanel();
+        current = queryId;
+        const body = panel.find('.offcanvas-body').empty()
+            .append($('<div>').addClass('receipt-loading').text(t('receipt_loading', 'Cargando…')));
+        offcanvas.show();
+        try {
+            const receipt = await load(queryId);
+            if (current === queryId) render(receipt);
+        } catch (e) {
+            console.warn('receipt: could not load', queryId, e);
+            if (current === queryId) {
+                body.empty().append($('<div>').addClass('receipt-error').text(t('receipt_error', 'No se pudo cargar el detalle.')));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ link
+    /** How many tools the turn ran: from its stats live, from its activity reopened. */
+    function stepCount(responseData) {
+        if (!responseData) return 0;
+        const stats = responseData.stats;
+        if (stats && Number.isFinite(Number(stats.tool_call_count))) return Number(stats.tool_call_count);
+        if (Number.isFinite(Number(responseData.tool_call_count))) return Number(responseData.tool_call_count);
+        return 0;
+    }
+
+    /** The "how it was obtained" button for an answer, or null when it has none. */
+    function button(responseData) {
+        if (!enabled() || !responseData || !responseData.query_id) return null;
+        const count = stepCount(responseData);
+        if (count < 1) return null;
+        const steps = count === 1 ? t('receipt_steps_one', '1 paso') : t('receipt_steps_many', '{n} pasos', { n: count });
+        const label = `${t('receipt_open', 'Cómo se obtuvo')} · ${steps}`;
+        const queryId = responseData.query_id;
+        return $('<button type="button">').addClass('answer-action answer-action-receipt')
+            .attr({ title: label, 'aria-label': label })
+            .append($('<i>').addClass('bi bi-signpost-split').attr('aria-hidden', 'true'), $('<span>').text(label))
+            .on('click', () => open(queryId));
+    }
+
+    global.IATExecutionReceipt = { button, open, stepCount };
+})(window);

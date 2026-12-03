@@ -85,6 +85,13 @@ class TestBuild:
         ]
         assert "code" not in step and "sources" not in step
 
+    def test_excerpt_shows_accents_not_json_escapes(self):
+        step = ExecutionReceiptService.build(_query([_call(
+            "iat_sql_query", {"query": "SELECT 1"},
+            excerpt='[{"Categor\\u00eda": "Bebidas", "x": "\\ud83d\\u0001"}]')]))["steps"][0]
+
+        assert step["excerpt"] == '[{"Categoría": "Bebidas", "x": "\\ud83d\\u0001"}]'
+
     def test_long_values_are_cut(self):
         step = ExecutionReceiptService.build(_query([_call("other_tool", {"text": "x" * 2000})]))["steps"][0]
 

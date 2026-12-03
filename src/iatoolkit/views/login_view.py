@@ -510,6 +510,7 @@ class FinalizeContextView(MethodView):
                 llm_available_models=available_llm_models,
                 llm_default_reasoning_effort=llm_default_reasoning_effort,
                 chat_streaming=self.config_service.is_chat_streaming_enabled(company_short_name),
+                chat_execution_receipt=self.config_service.is_chat_execution_receipt_enabled(company_short_name),
             )
 
         except Exception as e:

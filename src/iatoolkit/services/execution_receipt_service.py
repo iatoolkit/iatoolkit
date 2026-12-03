@@ -41,6 +41,18 @@ MASKED_VALUE = "•••"
 #: Tables an SQL statement reads, for the receipt's sources (a best effort).
 SQL_TABLE = re.compile(r"\b(?:from|join)\s+((?:[a-z_][\w$]*\.)?[a-z_][\w$]*)", re.I)
 
+#: A JSON escape left in an excerpt (`Categoría`): the excerpt is cut, so
+#: it cannot be parsed back, but the person should read "Categoría".
+JSON_UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
+
+
+def _unescape_unicode(text: str) -> str:
+    def replace(match):
+        char = chr(int(match.group(1), 16))
+        # Surrogates and control characters stay escaped.
+        return match.group(0) if 0xD800 <= ord(char) <= 0xDFFF or ord(char) < 0x20 else char
+    return JSON_UNICODE_ESCAPE.sub(replace, text)
+
 
 class ExecutionReceiptService:
     @inject
@@ -140,7 +152,7 @@ class ExecutionReceiptService:
             step["sources"] = detail["sources"]
         excerpt = result.get("excerpt")
         if isinstance(excerpt, str) and excerpt:
-            step["excerpt"] = excerpt
+            step["excerpt"] = _unescape_unicode(excerpt)
         if isinstance(result.get("tokens"), int):
             step["tokens"] = result["tokens"]
         return step

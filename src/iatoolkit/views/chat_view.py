@@ -71,6 +71,7 @@ class ChatView(MethodView):
                 llm_available_models=available_llm_models,
                 llm_default_reasoning_effort=llm_default_reasoning_effort,
                 chat_streaming=self.config_service.is_chat_streaming_enabled(company_short_name),
+                chat_execution_receipt=self.config_service.is_chat_execution_receipt_enabled(company_short_name),
                 # The conversation the link opens (BL-001); the chat checks it is the person's.
                 conversation_id=conversation_id,
                 # redeem_token is None for direct access

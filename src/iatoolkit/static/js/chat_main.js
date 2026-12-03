@@ -399,6 +399,12 @@ function answerActions(responseData, answerSection) {
         propose.on('click', () => openMemoryProposal(responseData, answerSection, bar));
         bar.append(propose);
     }
+
+    // What the answer did to get there, when the company turned it on.
+    const receipt = window.IATExecutionReceipt ? window.IATExecutionReceipt.button(responseData) : null;
+    if (receipt) {
+        bar.append(receipt);
+    }
     return bar;
 }
 
