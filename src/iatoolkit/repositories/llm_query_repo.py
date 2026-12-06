@@ -46,6 +46,22 @@ class LLMQueryRepo:
                         LLMQuery.user_identifier == user_identifier)
                 .first())
 
+    def get_query(self, company_id: int, query_id: int) -> LLMQuery | None:
+        """One turn of the company, whoever asked it (the admin's monitoring)."""
+        return (self.session.query(LLMQuery)
+                .filter(LLMQuery.company_id == company_id, LLMQuery.id == query_id)
+                .first())
+
+    def get_explanations(self, query_ids: list[int]) -> list[QueryExplanation]:
+        """Every explanation written for these turns, in any language, oldest first."""
+        ids = [int(i) for i in query_ids or []]
+        if not ids:
+            return []
+        return (self.session.query(QueryExplanation)
+                .filter(QueryExplanation.query_id.in_(ids))
+                .order_by(QueryExplanation.created_at, QueryExplanation.id)
+                .all())
+
     def get_explanation(self, query_id: int, language: str) -> QueryExplanation | None:
         """The explanation already written for a turn in a language (BL-035, Fase 3)."""
         return (self.session.query(QueryExplanation)

@@ -132,6 +132,8 @@ class TestExplain:
                      function_calls=CALLS, stats={}),
             LLMQuery(company_id=acme.id, user_identifier="ana", query="hola", output="hola",
                      function_calls=[], stats={}),
+            LLMQuery(company_id=acme.id, user_identifier="ana", query="x", output="y",
+                     prompt_name="system_agent:execution_explainer", function_calls=CALLS, stats={}),
         ])
         session.commit()
         service = ExecutionExplanationService(LLMQueryRepo(db), ProfileRepo(db),
@@ -188,6 +190,38 @@ class TestExplain:
         service.system_agent_runner.run.side_effect = SystemAgentUnavailable("no model")
         with pytest.raises(SystemAgentUnavailable):
             service.explain("acme", "ana", 1, "es")
+
+    def test_admin_reads_without_calling_a_model(self, service):
+        missing = service.stored_for_admin("acme", 2, "es")
+        assert missing["exists"] is False and missing["sentences"] == []
+        assert missing["steps"] == [{"index": 1, "tool": "iat_sql_schema", "status": "ok"},
+                                    {"index": 2, "tool": "iat_sql_query", "status": "error"},
+                                    {"index": 3, "tool": "iat_sql_query", "status": "ok"}]
+        assert service.stored_for_admin("acme", 3, "es")["steps"] == []
+        service.system_agent_runner.run.assert_not_called()
+
+        # What the person asked for in English is shown when there is none in Spanish.
+        service.explain("acme", "ana", 1, "en")
+        shown = service.stored_for_admin("acme", 1, "es")
+        assert shown["language"] == "en" and shown["cached"] is True and "exists" not in shown
+        assert service.system_agent_runner.run.call_count == 1
+
+    def test_admin_writes_any_turn_of_the_company(self, service):
+        result = service.explain_for_admin("acme", 2, "es", "admin@acme.cl")
+
+        assert result["cached"] is False and result["sentences"][0]["kind"] == "model"
+        assert len(result["steps"]) == 3
+        assert service.system_agent_runner.run.call_args.kwargs == {"user_identifier": "admin@acme.cl"}
+        # The same row the person reads in their chat.
+        assert service.explain("acme", "beto", 2, "es")["cached"] is True
+        assert service.system_agent_runner.run.call_count == 1
+
+    def test_admin_never_reaches_another_company_or_a_system_agent_call(self, service):
+        for query_id in (4, 99, "x"):
+            assert service.stored_for_admin("acme", query_id, "es") is None
+            assert service.explain_for_admin("acme", query_id, "es", "admin") is None
+        assert service.explain_for_admin("nope", 1, "es", "admin") is None
+        service.system_agent_runner.run.assert_not_called()
 
     def test_enabled_follows_the_company_setting(self, service):
         service.config_service.is_chat_execution_receipt_summary_enabled.return_value = True

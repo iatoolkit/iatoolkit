@@ -17,6 +17,9 @@ not the prompt, keeps it honest:
   keeps the receipt.
 
 It is written on demand and kept per turn and language (`iat_query_explanations`).
+The person asks for it in their chat (`explain`, only their own turns); an
+admin reads or asks for it from the monitoring (`stored_for_admin`,
+`explain_for_admin`, any turn of the company). Both read and write the same row.
 """
 
 from __future__ import annotations
@@ -107,8 +110,71 @@ class ExecutionExplanationService:
         query = self.llmquery_repo.get_query_for_user(company.id, int(query_id), owner)
         if query is None:
             return None
-        lang = self.language_of(language)
+        return self._explain_query(company, query, self.language_of(language), owner)
 
+    # ------------------------------------------------------------------ admin
+    def stored_for_admin(self, company_short_name: str, query_id: int,
+                         language: str | None = None) -> dict | None:
+        """
+        The explanation already written for any turn of the company: in the
+        admin's language if there is one, else in the first language it was
+        written in. Never calls a model. None when the turn is not the
+        company's; `exists: False` when nobody asked for it yet.
+        """
+        company, query = self._company_query(company_short_name, query_id)
+        if query is None:
+            return None
+        lang = self.language_of(language)
+        stored = self.llmquery_repo.get_explanation(query.id, lang)
+        if stored is None:
+            others = self.llmquery_repo.get_explanations([query.id])
+            stored = others[0] if others else None
+        if stored is None:
+            payload = self._payload(query.id, lang, [], None, cached=False)
+            payload["exists"] = False
+        else:
+            payload = self._payload(query.id, stored.language, stored.sentences, stored.model, cached=True)
+        return self._with_steps(payload, query)
+
+    def explain_for_admin(self, company_short_name: str, query_id: int, language: str | None,
+                          requester: str) -> dict | None:
+        """
+        Writes (or reads) the explanation of any turn of the company, asked
+        from the monitoring. It is the same explanation the person sees in
+        their chat: one per turn and language. The model call is the
+        requester's.
+        """
+        company, query = self._company_query(company_short_name, query_id)
+        if query is None:
+            return None
+        return self._with_steps(
+            self._explain_query(company, query, self.language_of(language), str(requester or "").strip() or None),
+            query)
+
+    @staticmethod
+    def _with_steps(payload: dict, query) -> dict:
+        """The admin sees the steps the sentences cite (number, tool, status):
+        the monitoring shows no receipt to point at."""
+        payload["steps"] = [{"index": step["index"], "tool": step["tool"], "status": step["status"]}
+                            for step in ExecutionReceiptService.build(query)["steps"]]
+        return payload
+
+    def _company_query(self, company_short_name: str, query_id):
+        company = self.profile_repo.get_company_by_short_name(company_short_name)
+        if company is None:
+            return None, None
+        try:
+            number = int(query_id)
+        except (TypeError, ValueError):
+            return company, None
+        query = self.llmquery_repo.get_query(company.id, number)
+        # A system agent's own call is the platform's work, not a turn to explain.
+        if query is not None and str(query.prompt_name or "").startswith(LLMQueryRepo.SYSTEM_AGENT_PROMPT_PREFIX):
+            return company, None
+        return company, query
+
+    # ------------------------------------------------------------------ writing
+    def _explain_query(self, company, query, lang: str, requester: str | None) -> dict:
         stored = self.llmquery_repo.get_explanation(query.id, lang)
         if stored is not None:
             return self._payload(query.id, lang, stored.sentences, stored.model, cached=True)
@@ -125,7 +191,7 @@ class ExecutionExplanationService:
                 "receipt": json.dumps(self._for_model(receipt), ensure_ascii=False, indent=1),
                 "language": self.LANGUAGE_NAMES[lang],
             },
-            user_identifier=owner,
+            user_identifier=requester,
         )
         sentences, written = self.validate(self._sentences_in(response), receipt, lang)
         model = (response or {}).get("model") if isinstance(response, dict) else None
