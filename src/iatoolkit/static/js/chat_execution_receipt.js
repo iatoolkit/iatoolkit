@@ -13,6 +13,12 @@
  * few sentences (POST /api/queries/<id>/receipt/summary), each linking to the
  * steps behind it. The steps stay below: the sentences never replace them.
  *
+ * Other pages draw the same steps (the admin's monitoring inspector):
+ *   IATExecutionReceipt.renderView(receipt, { raw: true }) -> jQuery element
+ *   IATExecutionReceipt.highlightStep(container, index)
+ * With raw, a step that carries `raw` (GET .../monitoring/queries/<id>/receipt)
+ * also offers its arguments as JSON. Styles: styles/execution_receipt.css.
+ *
  * A deployment or tenant can draw its own tools:
  *   window.IATReceiptRenderers['my_tool'] = (step) => element | null
  * The function returns a DOM/jQuery element shown as the step's detail, or
@@ -190,7 +196,23 @@
         return detail;
     }
 
-    function renderStep(step) {
+    function toggleBlock(block, showKey, showFallback, hideKey, hideFallback) {
+        block.hide();
+        const toggle = $('<button type="button">').addClass('receipt-toggle')
+            .attr('aria-expanded', 'false')
+            .append($('<i>').addClass('bi bi-chevron-down').attr('aria-hidden', 'true'),
+                $('<span>').text(t(showKey, showFallback)));
+        toggle.on('click', () => {
+            const open = !block.is(':visible');
+            block.toggle(open);
+            toggle.attr('aria-expanded', open ? 'true' : 'false');
+            toggle.find('i').attr('class', open ? 'bi bi-chevron-up' : 'bi bi-chevron-down');
+            toggle.find('span').text(open ? t(hideKey, hideFallback) : t(showKey, showFallback));
+        });
+        return toggle;
+    }
+
+    function renderStep(step, options) {
         const failed = step.status === 'error';
         const item = $('<li>').addClass('receipt-step').toggleClass('is-error', failed)
             .attr('data-receipt-step', step.index);
@@ -215,19 +237,14 @@
         body.append(custom ? $(custom) : renderDefaultDetail(step));
 
         if (step.excerpt) {
-            const excerpt = $('<pre>').addClass('receipt-excerpt').text(step.excerpt).hide();
-            const toggle = $('<button type="button">').addClass('receipt-toggle')
-                .attr('aria-expanded', 'false')
-                .append($('<i>').addClass('bi bi-chevron-down').attr('aria-hidden', 'true'),
-                    $('<span>').text(t('receipt_show_result', 'Ver resultado')));
-            toggle.on('click', () => {
-                const open = !excerpt.is(':visible');
-                excerpt.toggle(open);
-                toggle.attr('aria-expanded', open ? 'true' : 'false');
-                toggle.find('i').attr('class', open ? 'bi bi-chevron-up' : 'bi bi-chevron-down');
-                toggle.find('span').text(open ? t('receipt_hide_result', 'Ocultar resultado') : t('receipt_show_result', 'Ver resultado'));
-            });
-            body.append(toggle, excerpt);
+            const excerpt = $('<pre>').addClass('receipt-excerpt').text(step.excerpt);
+            body.append(toggleBlock(excerpt, 'receipt_show_result', 'Ver resultado',
+                'receipt_hide_result', 'Ocultar resultado'), excerpt);
+        }
+        if (options && options.raw && step.raw) {
+            const raw = $('<pre>').addClass('receipt-raw').text(JSON.stringify(step.raw.arguments, null, 2));
+            body.append($('<div>').append(toggleBlock(raw, 'receipt_show_raw', 'Ver JSON de los argumentos',
+                'receipt_hide_raw', 'Ocultar JSON')), raw);
         }
         item.append(body);
         return item;
@@ -247,7 +264,11 @@
 
     // ------------------------------------------------------------- in words
     function showStep(index) {
-        const step = panel.find(`[data-receipt-step="${Number(index)}"]`);
+        highlightStep(panel, index);
+    }
+
+    function highlightStep(container, index) {
+        const step = $(container).find(`[data-receipt-step="${Number(index)}"]`);
         if (!step.length) return;
         step[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
         step.addClass('is-highlighted');
@@ -315,17 +336,35 @@
         return block.append(trigger);
     }
 
+    function renderStepList(receipt, options) {
+        const steps = $('<ol>').addClass('receipt-steps');
+        (receipt.steps || []).forEach((step) => steps.append(renderStep(step, options)));
+        return steps;
+    }
+
+    function renderNote() {
+        return $('<div>').addClass('receipt-note').text(
+            t('receipt_note', 'Generado a partir de lo que registró la ejecución, no de lo que el agente dice de sí mismo.'));
+    }
+
+    /** The receipt drawn on another page: summary, steps, sources. */
+    function renderView(receipt, options) {
+        const view = $('<div>').addClass('receipt-view');
+        if (!receipt) return view;
+        view.append(renderSummary(receipt.summary || {}), renderStepList(receipt, options || {}));
+        const sources = renderSources(receipt.sources);
+        if (sources) view.append(sources);
+        return view.append(renderNote());
+    }
+
     function render(receipt) {
         const body = ensurePanel().find('.offcanvas-body').empty();
         body.append(renderSummary(receipt.summary || {}));
         if (summaryEnabled() && (receipt.steps || []).length) body.append(renderExplain(receipt.query_id));
-        const steps = $('<ol>').addClass('receipt-steps');
-        (receipt.steps || []).forEach((step) => steps.append(renderStep(step)));
-        body.append(steps);
+        body.append(renderStepList(receipt, {}));
         const sources = renderSources(receipt.sources);
         if (sources) body.append(sources);
-        body.append($('<div>').addClass('receipt-note').text(
-            t('receipt_note', 'Generado a partir de lo que registró la ejecución, no de lo que el agente dice de sí mismo.')));
+        body.append(renderNote());
     }
 
     async function open(queryId) {
@@ -369,5 +408,5 @@
             .on('click', () => open(queryId));
     }
 
-    global.IATExecutionReceipt = { button, open, stepCount };
+    global.IATExecutionReceipt = { button, open, stepCount, renderView, highlightStep, toolLabel };
 })(window);

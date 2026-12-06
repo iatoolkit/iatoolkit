@@ -3147,6 +3147,8 @@ js_messages:
   receipt_hide_result: "Ocultar resultado"
   receipt_show_code: "Ver consulta completa"
   receipt_hide_code: "Mostrar menos"
+  receipt_show_raw: "Ver JSON de los argumentos"
+  receipt_hide_raw: "Ocultar JSON"
   receipt_status_ok: "ok"
   receipt_status_error: "error"
   receipt_stop_repeated_tool_failures: "Las tools fallaron varias veces seguidas y el agente respondió sin ellas."

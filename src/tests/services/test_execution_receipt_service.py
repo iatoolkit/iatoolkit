@@ -135,6 +135,12 @@ class TestGetForUser:
         for company, user in ((acme, "ana@acme.cl"), (acme, "beto@acme.cl"), (other, "ana@acme.cl")):
             session.add(LLMQuery(company_id=company.id, user_identifier=user, query="q", output="a",
                                  function_calls=[_call("iat_web_search", {"query": "x"})], stats={}))
+        session.add(LLMQuery(company_id=acme.id, user_identifier="ana@acme.cl", query="q", output="a",
+                             prompt_name="system_agent:execution_explainer",
+                             function_calls=[_call("iat_web_search", {"query": "x"})], stats={}))
+        session.add(LLMQuery(company_id=acme.id, user_identifier="beto@acme.cl", query="q", output="a",
+                             function_calls=[_call("crm_find", {"rut": "1-9", "auth": {"api_key": "sk-1", "user": "u"},
+                                                                "body": "texto"})], stats={}))
         session.commit()
         config = MagicMock(spec=ConfigurationService)
         return ExecutionReceiptService(LLMQueryRepo(db), ProfileRepo(db), config)
@@ -147,6 +153,19 @@ class TestGetForUser:
         assert service.get_for_user("acme", "", 1) is None
         assert service.get_for_user("nope", "ana@acme.cl", 1) is None
         assert service.get_for_user("acme", "ana@acme.cl", 999) is None
+
+    def test_admin_reads_any_turn_of_the_company_with_raw_arguments(self, service):
+        receipt = service.get_for_admin("acme", 2)                         # beto's turn
+        assert receipt["steps"][0]["raw"] == {"arguments": {"query": "x"}}
+        # Secrets masked at any depth; everything else as the model sent it.
+        raw = service.get_for_admin("acme", 5)["steps"][0]["raw"]["arguments"]
+        assert raw == {"rut": "1-9", "auth": {"api_key": MASKED_VALUE, "user": "u"}, "body": "texto"}
+        assert service.get_for_admin("acme", 3) is None                    # another company's turn
+        assert service.get_for_admin("acme", 4) is None                    # a system agent's call
+        assert service.get_for_admin("acme", "x") is None
+        assert service.get_for_admin("nope", 1) is None
+        # The person's receipt carries no raw arguments.
+        assert "raw" not in service.get_for_user("acme", "ana@acme.cl", 1)["steps"][0]
 
     def test_is_enabled_reads_the_company_setting(self, service):
         service.config_service.is_chat_execution_receipt_enabled.return_value = True

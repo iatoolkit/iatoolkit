@@ -3128,6 +3128,8 @@ js_messages:
   receipt_hide_result: "Hide result"
   receipt_show_code: "Show the full query"
   receipt_hide_code: "Show less"
+  receipt_show_raw: "Show the arguments as JSON"
+  receipt_hide_raw: "Hide JSON"
   receipt_status_ok: "ok"
   receipt_status_error: "error"
   receipt_stop_repeated_tool_failures: "The tools failed several times in a row and the agent answered without them."

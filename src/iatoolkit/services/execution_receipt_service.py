@@ -80,9 +80,28 @@ class ExecutionReceiptService:
             return None
         return self.build(query)
 
+    def get_for_admin(self, company_short_name: str, query_id) -> dict | None:
+        """
+        The receipt of any turn of the company, for the admin's monitoring:
+        each step also carries `raw`, the arguments as the model sent them
+        (secrets masked), for debugging. None when the turn is not the
+        company's, and for a system agent's own call (not a turn).
+        """
+        company = self.profile_repo.get_company_by_short_name(company_short_name)
+        if company is None:
+            return None
+        try:
+            number = int(query_id)
+        except (TypeError, ValueError):
+            return None
+        query = self.llmquery_repo.get_query(company.id, number)
+        if query is None or str(query.prompt_name or "").startswith(LLMQueryRepo.SYSTEM_AGENT_PROMPT_PREFIX):
+            return None
+        return self.build(query, raw=True)
+
     # ------------------------------------------------------------------ building
     @classmethod
-    def build(cls, query: LLMQuery) -> dict:
+    def build(cls, query: LLMQuery, raw: bool = False) -> dict:
         stats = query.stats if isinstance(query.stats, dict) else {}
         calls = query.function_calls if isinstance(query.function_calls, list) else []
         steps = []
@@ -90,6 +109,8 @@ class ExecutionReceiptService:
             step = cls._step(call)
             if step is not None:
                 step["index"] = len(steps) + 1
+                if raw:
+                    step["raw"] = {"arguments": _masked(cls._arguments(call, step["tool"]))}
                 steps.append(step)
         return {
             "query_id": query.id,
@@ -116,6 +137,16 @@ class ExecutionReceiptService:
             "created_at": query.created_at.isoformat() if query.created_at else None,
         }
         return {key: value for key, value in summary.items() if value is not None}
+
+    @staticmethod
+    def _arguments(call: dict, name: str):
+        args = call.get(name)
+        if isinstance(args, str):
+            try:
+                return json.loads(args)
+            except (TypeError, ValueError):
+                return args
+        return args
 
     @classmethod
     def _step(cls, call) -> dict | None:
@@ -174,6 +205,16 @@ class ExecutionReceiptService:
 
 
 # ---------------------------------------------------------------------- per tool
+def _masked(value):
+    """The arguments with every secret-looking key masked, at any depth."""
+    if isinstance(value, dict):
+        return {key: MASKED_VALUE if SECRET_ARGUMENT.search(str(key)) else _masked(item)
+                for key, item in value.items()}
+    if isinstance(value, list):
+        return [_masked(item) for item in value]
+    return value
+
+
 def _text(value) -> str:
     if value is None:
         return ""
