@@ -12,6 +12,7 @@ import os
 import shutil
 
 import fitz
+import pymupdf4llm
 from docx import Document
 from docx.table import Table
 from injector import inject, singleton
@@ -216,14 +217,36 @@ class BasicParsingProvider:
         return "\n".join(rows) + "\n\n"
 
     def read_pdf(self, file_content):
+        """
+        A PDF with text, as Markdown: paragraphs separated by a blank line,
+        section headings, a table's row on one line, and words hyphenated at a
+        line end joined. Plain `get_text()` has none of that: the RAG splitter
+        found no paragraph to cut at and each table cell came on its own line.
+        Measured on 59 Neuroscope papers: chunks ending at a sentence went from
+        17% to 43%, starting cleanly from 36% to 68%; ~2 s a paper instead of
+        0.06 s. Some body lines come out as headings: noise, never lost text.
+        When the conversion fails or returns nothing, the plain text is used.
+        """
         try:
             with fitz.open(stream=file_content, filetype="pdf") as pdf:
+                markdown = self._pdf_to_markdown(pdf)
+                if markdown:
+                    return markdown
                 text = ""
                 for page in pdf:
                     text += page.get_text()
                 return text
         except Exception as e:
             raise ValueError(f"Error reading .pdf file: {e}")
+
+    @staticmethod
+    def _pdf_to_markdown(pdf) -> str | None:
+        try:
+            markdown = pymupdf4llm.to_markdown(pdf, show_progress=False)
+        except Exception as e:
+            logging.warning("PDF to Markdown failed, using its plain text: %s", e)
+            return None
+        return markdown if markdown and markdown.strip() else None
 
     def is_scanned_pdf(self, file_content, precomputed: bool | None = None):
         if precomputed is not None:

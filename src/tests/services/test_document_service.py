@@ -30,6 +30,40 @@ class TestBasicParsingProvider:
             i18n_service=self.mock_i18n_service,
         )
 
+    @staticmethod
+    def _pdf(*blocks) -> bytes:
+        """A real PDF: (text, font size) blocks, one under the other."""
+        import fitz
+        doc = fitz.open()
+        page = doc.new_page()
+        y = 72
+        for text, size in blocks:
+            page.insert_textbox(fitz.Rect(72, y, 520, y + 200), text, fontsize=size)
+            y += 40 + 14 * text.count("\n")
+        data = doc.tobytes()
+        doc.close()
+        return data
+
+    def test_pdf_reads_as_markdown_with_paragraphs(self):
+        pdf = self._pdf(("Results", 20),
+                        ("The cohort had 54 patients with preserved\nfunction and 64 with reduced function.", 10),
+                        ("Survival did not differ between the groups.", 10))
+
+        text = self.provider.read_pdf(pdf)
+
+        assert "Results" in text and "54 patients" in text and "Survival did not differ" in text
+        # Paragraphs separated by a blank line: the RAG splitter can cut there.
+        assert "\n\n" in text
+
+    def test_pdf_falls_back_to_plain_text(self):
+        pdf = self._pdf(("Plain body text of the paper.", 10))
+        with patch("iatoolkit.services.parsers.providers.basic_provider.pymupdf4llm.to_markdown",
+                   side_effect=RuntimeError("layout failed")):
+            assert self.provider.read_pdf(pdf).strip() == "Plain body text of the paper."
+        with patch("iatoolkit.services.parsers.providers.basic_provider.pymupdf4llm.to_markdown",
+                   return_value="  \n"):
+            assert self.provider.read_pdf(pdf).strip() == "Plain body text of the paper."
+
     def test_file_txt_when_binary_content(self):
         result = self.provider.file_to_txt("test.txt", b"dummy_content")
         assert result == "dummy_content"
