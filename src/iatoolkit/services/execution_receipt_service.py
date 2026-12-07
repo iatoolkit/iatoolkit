@@ -9,7 +9,7 @@ The receipt is built only from what the turn recorded in `iat_queries`
 (`function_calls` and `stats`): it never asks the model to describe itself.
 Each step is one tool call, in order, with the arguments that matter for that
 tool, how it ended and the start of what it returned. The chat shows it under
-an answer when the company turns it on (`parameters.chat_execution_receipt`).
+an answer unless the company turns it off (`parameters.chat_execution_receipt: false`).
 """
 
 from __future__ import annotations

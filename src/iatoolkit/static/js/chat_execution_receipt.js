@@ -1,14 +1,14 @@
 /**
  * What an answer did to get there (the execution receipt).
  *
- * Under an answer that used tools, when the company turned it on
- * (`parameters.chat_execution_receipt`), a link "Cómo se obtuvo · N pasos"
+ * Under an answer that used tools, unless the company turned it off
+ * (`parameters.chat_execution_receipt: false`), a link "Cómo se obtuvo · N pasos"
  * opens a side panel with the turn's steps in order: each tool, how it ended,
  * the arguments that matter (SQL in a code block) and, folded, the start of
  * what it returned. The receipt is read from what the turn recorded
  * (GET /api/queries/<id>/receipt), only when the panel opens.
  *
- * When the company also turned on `parameters.chat_execution_receipt_summary`,
+ * Unless the company also turned off `parameters.chat_execution_receipt_summary`,
  * the panel offers "Explicar en palabras": a system agent tells the steps in a
  * few sentences (POST /api/queries/<id>/receipt/summary), each linking to the
  * steps behind it. The steps stay below: the sentences never replace them.

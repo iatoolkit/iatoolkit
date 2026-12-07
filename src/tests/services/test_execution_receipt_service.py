@@ -174,17 +174,19 @@ class TestGetForUser:
 
 class TestCompanySetting:
     @pytest.mark.parametrize("parameters, expected", [
+        ({}, True),                                  # on by default
+        (None, True),
         ({"chat_execution_receipt": True}, True),
-        ({"chat_execution_receipt": "yes"}, False),
-        ({}, False),
-        (None, False),
+        ({"chat_execution_receipt": "yes"}, True),
+        ({"chat_execution_receipt": False}, False),  # only false turns it off
     ])
-    def test_off_unless_true(self, parameters, expected):
+    def test_on_unless_false(self, parameters, expected):
         config = ConfigurationService.__new__(ConfigurationService)
         config.get_configuration = MagicMock(return_value=parameters)
         assert config.is_chat_execution_receipt_enabled("acme") is expected
 
-    def test_off_when_the_configuration_fails(self):
+    def test_on_when_the_configuration_fails(self):
+        # The standard of IAToolkit's switches (as chat_streaming).
         config = ConfigurationService.__new__(ConfigurationService)
         config.get_configuration = MagicMock(side_effect=RuntimeError("boom"))
-        assert config.is_chat_execution_receipt_enabled("acme") is False
+        assert config.is_chat_execution_receipt_enabled("acme") is True

@@ -8,8 +8,8 @@
     GET  /<co>/api/queries/<id>/receipt           the receipt of one of the person's turns
     POST /<co>/api/queries/<id>/receipt/summary   the receipt told in a few sentences (BL-035, Fase 3)
 
-404 when the company has not turned the receipt on
-(`parameters.chat_execution_receipt`), and for a turn of another person or
+404 when the company turned the receipt off
+(`parameters.chat_execution_receipt: false`), and for a turn of another person or
 company, as if it did not exist.
 """
 

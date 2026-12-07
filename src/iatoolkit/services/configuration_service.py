@@ -1450,30 +1450,30 @@ class ConfigurationService:
 
     def is_chat_execution_receipt_enabled(self, company_short_name: str) -> bool:
         """Whether the chat shows, under an answer, what it did to get there (the
-        execution receipt). Off unless company.yaml sets
-        `parameters.chat_execution_receipt: true`: it shows the tools' arguments,
-        SQL included, which a company may not want its users to see."""
-        try:
-            parameters = self.get_configuration(company_short_name, "parameters") or {}
-        except Exception:
-            return False
-        if not isinstance(parameters, dict):
-            return False
-        return parameters.get("chat_execution_receipt") is True
+        execution receipt). The IAToolkit standard: on unless company.yaml sets
+        `parameters.chat_execution_receipt: false`, for a company that does not
+        want its users to see the tools' arguments (SQL included)."""
+        return self._parameter_not_false(company_short_name, "chat_execution_receipt")
 
     def is_chat_execution_receipt_summary_enabled(self, company_short_name: str) -> bool:
         """Whether the receipt offers "Explain in words": a system agent tells in
-        a few sentences what the steps did (BL-035, Fase 3). It costs a model
-        call, so it has its own switch: off unless company.yaml sets
-        `parameters.chat_execution_receipt_summary: true`, and only with the
-        receipt itself on."""
+        a few sentences what the steps did (BL-035, Fase 3), in the chat and in
+        the admin's monitoring. On unless company.yaml sets
+        `parameters.chat_execution_receipt_summary: false` (each explanation is
+        a model call), and only with the receipt itself on."""
         if not self.is_chat_execution_receipt_enabled(company_short_name):
             return False
+        return self._parameter_not_false(company_short_name, "chat_execution_receipt_summary")
+
+    def _parameter_not_false(self, company_short_name: str, key: str) -> bool:
+        """A switch that is on unless `parameters.<key>` is exactly false."""
         try:
             parameters = self.get_configuration(company_short_name, "parameters") or {}
         except Exception:
-            return False
-        return isinstance(parameters, dict) and parameters.get("chat_execution_receipt_summary") is True
+            return True
+        if not isinstance(parameters, dict):
+            return True
+        return parameters.get(key) is not False
 
     def get_llm_configuration(self, company_short_name: str):
         """

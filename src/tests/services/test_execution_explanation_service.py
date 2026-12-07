@@ -237,10 +237,16 @@ class TestAgentAndSetting:
         assert "Write in this language: English." in prompt
 
     @pytest.mark.parametrize("receipt, summary, expected", [
-        (True, True, True), (True, "yes", False), (False, True, False), (None, True, False)])
+        (None, None, True),         # on by default
+        (True, True, True), (None, "yes", True),
+        (None, False, False),       # only false turns it off
+        (False, True, False),       # never without the receipt
+    ])
     def test_summary_needs_the_receipt_on(self, receipt, summary, expected):
         config = ConfigurationService.__new__(ConfigurationService)
-        parameters = {"chat_execution_receipt_summary": summary}
+        parameters = {}
+        if summary is not None:
+            parameters["chat_execution_receipt_summary"] = summary
         if receipt is not None:
             parameters["chat_execution_receipt"] = receipt
         config.get_configuration = MagicMock(return_value=parameters)

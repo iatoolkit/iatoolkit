@@ -84,7 +84,7 @@ class ExecutionExplanationService:
         self._system_agent_runner = runner
 
     def is_enabled(self, company_short_name: str) -> bool:
-        """The company turned it on. When the platform turned the agent off,
+        """On unless the company turned it off. When the platform turned the agent off,
         `explain` raises SystemAgentDisabled, before any stored explanation is
         lost to the person (those are still read)."""
         return self.config_service.is_chat_execution_receipt_summary_enabled(company_short_name)
