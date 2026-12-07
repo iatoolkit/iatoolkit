@@ -245,6 +245,12 @@ class ExecutionExplanationService:
 
     @staticmethod
     def _sentences_in(response) -> list:
+        """
+        The sentences as the model returned them. The schema asks for
+        `{"sentences": [...]}`, but under a best-effort schema a model may
+        return the list alone (DeepSeek V4 Flash did, in Maxxa): the sentences
+        are the same, so they are read too.
+        """
         if not isinstance(response, dict):
             return []
         for key in ("structured_output", "parsed_output"):
@@ -252,13 +258,16 @@ class ExecutionExplanationService:
             if isinstance(value, dict) and isinstance(value.get("sentences"), list):
                 return value["sentences"]
         text = str(response.get("output_text") or "").strip()
-        if text.startswith("{"):
-            try:
-                value = json.loads(text)
-            except ValueError:
-                return []
-            if isinstance(value, dict) and isinstance(value.get("sentences"), list):
-                return value["sentences"]
+        if not text.startswith(("{", "[")):
+            return []
+        try:
+            value = json.loads(text)
+        except ValueError:
+            return []
+        if isinstance(value, dict) and isinstance(value.get("sentences"), list):
+            return value["sentences"]
+        if isinstance(value, list):
+            return value
         return []
 
     @staticmethod

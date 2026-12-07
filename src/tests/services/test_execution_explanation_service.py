@@ -1,5 +1,6 @@
 """The receipt told in words (BL-035, Fase 3): sentences that cite the steps."""
 
+import json
 from datetime import datetime
 from unittest.mock import MagicMock
 
@@ -101,6 +102,16 @@ class TestValidate:
         assert reader({"output_text": '{"sentences": [3]}'}) == [3]
         assert reader({"output_text": "texto libre"}) == []
         assert reader(None) == []
+
+    def test_reads_the_sentences_returned_as_a_bare_list(self):
+        # DeepSeek V4 Flash, in Maxxa: the list without its `sentences` key.
+        reader = ExecutionExplanationService._sentences_in
+        sentence = {"text": "Buscó al cliente por su RUT.", "steps": [1]}
+        response = {"structured_output": None, "parsed_output": None,
+                    "output_text": json.dumps([sentence], indent=2)}
+        assert reader(response) == [sentence]
+        assert reader({"output_text": "[no es json"}) == []
+        assert reader({"output_text": '"una frase"'}) == []
 
     def test_the_model_reads_steps_not_ids(self):
         shown = ExecutionExplanationService._for_model(_receipt())
