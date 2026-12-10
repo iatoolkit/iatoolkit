@@ -178,3 +178,12 @@ def test_own_resources_allowed_by_the_app_origin_when_a_proxy_serves_the_page():
         assert f"{directive} 'self' https://iatoolkit.example.com" in policy
     assert "frame-ancestors 'self';" in policy
     assert "form-action 'self';" in policy
+
+
+def test_blob_workers_are_allowed_for_the_upload_encoder():
+    # FilePond encodes files in a Web Worker created from a blob: URL; blocking it
+    # leaves every RAG upload stuck in "Waiting for size" before any request.
+    policy = _client({"IAT_CSP_MODE": "enforce"}).get(
+        "/page", base_url="https://iatoolkit.example.com").headers["Content-Security-Policy"]
+
+    assert "worker-src 'self' https://iatoolkit.example.com blob:;" in policy

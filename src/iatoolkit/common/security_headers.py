@@ -97,6 +97,10 @@ def build_csp(frame_ancestors: str,
         f"font-src {own} data: {CDN_SOURCES} https://fonts.gstatic.com",
         f"img-src {own} data: blob: https:",
         f"connect-src {own} {ANALYTICS_CONNECT_SOURCES}",
+        # FilePond's file-encode plugin (RAG upload, prompt playground) encodes in a
+        # Web Worker built from a blob: URL. Without blob: here the worker falls back
+        # to script-src, is blocked, and the upload never starts (BL-036).
+        f"worker-src {own} blob:",
         "frame-src 'self'",
         f"frame-ancestors {frame_ancestors}",
         "object-src 'none'",
