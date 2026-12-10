@@ -9,6 +9,13 @@ from iatoolkit.infra.connectors.google_cloud_storage_connector import GoogleClou
 from iatoolkit.infra.connectors.google_drive_connector import GoogleDriveConnector
 
 
+# One bucket for every S3 connector of this installation, whatever each
+# company's configuration names. A staging copy of the platform sets it so its
+# tenants (which share short names with production) never read, write or
+# delete production objects; production leaves it unset (BL-036).
+S3_BUCKET_OVERRIDE_ENV = "IAT_S3_BUCKET_OVERRIDE"
+
+
 class FileConnectorFactory:
     @staticmethod
     def _resolve_json_secret(
@@ -124,7 +131,7 @@ class FileConnectorFactory:
                     }
 
             return S3Connector(
-                bucket=config['bucket'],
+                bucket=os.getenv(S3_BUCKET_OVERRIDE_ENV, '').strip() or config['bucket'],
                 prefix=config.get('prefix', ''),
                 folder=config.get('folder', ''),
                 auth=auth

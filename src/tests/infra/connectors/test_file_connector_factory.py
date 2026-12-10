@@ -80,3 +80,22 @@ def test_create_connector_with_invalid_service_account_secret_json_raises():
             company_short_name="acme",
             secret_provider=secret_provider,
         )
+
+
+def test_s3_connector_uses_the_bucket_override_when_set(monkeypatch):
+    # Staging shares tenant short names with production: the override keeps
+    # every S3 connector of the installation in its own bucket (BL-036).
+    monkeypatch.setenv("IAT_S3_BUCKET_OVERRIDE", "iatoolkit-staging-assets")
+    with patch("iatoolkit.infra.connectors.file_connector_factory.S3Connector") as connector_cls:
+        FileConnectorFactory.create({"type": "s3", "bucket": "iatoolkit-assets", "prefix": "amm"})
+
+    assert connector_cls.call_args.kwargs["bucket"] == "iatoolkit-staging-assets"
+    assert connector_cls.call_args.kwargs["prefix"] == "amm"
+
+
+def test_s3_connector_keeps_the_configured_bucket_without_override(monkeypatch):
+    monkeypatch.delenv("IAT_S3_BUCKET_OVERRIDE", raising=False)
+    with patch("iatoolkit.infra.connectors.file_connector_factory.S3Connector") as connector_cls:
+        FileConnectorFactory.create({"type": "s3", "bucket": "iatoolkit-assets"})
+
+    assert connector_cls.call_args.kwargs["bucket"] == "iatoolkit-assets"
