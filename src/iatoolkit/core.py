@@ -694,6 +694,13 @@ class IAToolkit:
             logging.error(f"❌ error while registering company commands: {e}")
 
     def _setup_context_processors(self):
+        # Kept apart from inject_globals: every page needs it, even those
+        # rendered where the services behind inject_globals are not usable.
+        @self.app.context_processor
+        def inject_environment_marker():
+            from iatoolkit.common.environment_marker import environment_marker
+            return {'iat_environment': environment_marker()}
+
         # Configura context processors para templates
         @self.app.context_processor
         def inject_globals():
