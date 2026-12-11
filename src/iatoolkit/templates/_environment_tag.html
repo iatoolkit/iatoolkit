@@ -1,0 +1,3 @@
+{#- Non-production tag (BL-036), placed right after the tenant's name in a header. Renders nothing in production. -#}
+{% if iat_environment %}<span class="iat-environment-tag" title="{{ iat_environment.name }}"
+      style="display: inline-block; margin-left: .6rem; padding: .15rem .55rem; border-radius: 999px; background: #f59f00; color: #212529; font: 700 .7rem/1.3 system-ui, -apple-system, sans-serif; letter-spacing: .08em; text-transform: uppercase; vertical-align: middle; white-space: nowrap;">{{ iat_environment.name }}</span>{% endif %}

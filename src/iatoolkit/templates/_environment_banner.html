@@ -1,7 +1,0 @@
-{#- Non-production banner (BL-036). Include it first thing in <body>; renders nothing in production. -#}
-{% if iat_environment %}
-<div class="iat-environment-banner" role="status"
-     style="position: sticky; top: 0; z-index: 2000; background: #f59f00; color: #212529; text-align: center; font: 600 12px/22px system-ui, -apple-system, sans-serif; letter-spacing: .08em; text-transform: uppercase;">
-    {{ iat_environment.name }}
-</div>
-{% endif %}
