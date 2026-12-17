@@ -2118,7 +2118,14 @@ class llmClient:
     #: highlightjs-lang keeps fenced code as plain <pre><code>: without it markdown2
     #: highlights with pygments when it happens to be installed, so the same
     #: answer rendered differently per environment (nh3 then drops its classes).
-    _MARKDOWN_EXTRAS = ["tables", "fenced-code-blocks", "highlightjs-lang", "cuddled-lists", "strike", "code-friendly"]
+    #: markdown-in-html renders markdown inside an HTML block marked
+    #: markdown="1" (see mark_markdown_in_html_containers).
+    _MARKDOWN_EXTRAS = ["tables", "fenced-code-blocks", "highlightjs-lang", "cuddled-lists", "strike", "code-friendly",
+                        "markdown-in-html"]
+    #: Container tags a model wraps markdown in (a prompt asks for
+    #: `<div class="seccion">` and the model writes `### Title` and a pipe table
+    #: inside). Not details: markdown2 mangles its <summary> when marked.
+    _MARKDOWN_CONTAINER_TAGS = r"(?:div|section)"
 
     @classmethod
     def normalize_html_blocks(cls, text: str) -> str:
@@ -2139,6 +2146,26 @@ class llmClient:
             part = re.sub(rf"(?i)(</{tags}>)[ \t]*\n(?![ \t]*\n)", r"\1\n\n", part)
             part = re.sub(rf"(?im)([^\n])\n(?=<{tags}\b)", r"\1\n\n", part)
             parts[index] = part
+        return "".join(parts)
+
+    @classmethod
+    def mark_markdown_in_html_containers(cls, text: str) -> str:
+        """Lets markdown inside a <div> or <section> render.
+
+        Markdown passes a block of HTML through untouched, so a model that wraps
+        its headings and pipe tables in a <div> got them shown as raw `###` and
+        `|`. Each container opening a line (outside fenced code) gets
+        markdown="1", which markdown2's markdown-in-html extra reads and drops;
+        HTML inside it still passes through as HTML.
+        """
+        tags = cls._MARKDOWN_CONTAINER_TAGS
+        parts = re.split(r"(^```.*?^```[ \t]*$)", text, flags=re.MULTILINE | re.DOTALL)
+        for index in range(0, len(parts), 2):  # even parts are outside code fences
+            parts[index] = re.sub(
+                rf"(?im)^<({tags})\b(?![^>]*\bmarkdown=)([^>]*)>",
+                r'<\1 markdown="1"\2>',
+                parts[index],
+            )
         return "".join(parts)
 
     def format_html(self, answer: str):
@@ -2178,7 +2205,7 @@ class llmClient:
 
     def _render_markdown(self, answer: str) -> str:
         html_answer = markdown2.markdown(
-            self.normalize_html_blocks(str(answer)),
+            self.mark_markdown_in_html_containers(self.normalize_html_blocks(str(answer))),
             extras=self._MARKDOWN_EXTRAS,
         ).strip()
         # Same attribute the live answer gets from marked, so both look the same.

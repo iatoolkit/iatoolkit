@@ -1553,6 +1553,49 @@ class TestFormatHtmlMixedMarkdownAndHtml:
 
         assert "<table>" in html and "<td>Enero</td>" in html
 
+    def test_markdown_inside_a_div_is_rendered(self):
+        # A prompt asks for <div class="categoria"> sections and the model writes
+        # its headings, tables and bullets inside them.
+        html = self.client.format_html(
+            '<div class="ficha-categorias">\n'
+            '<div class="categoria">\n'
+            '### Top clientes\n'
+            '| Cliente | Volumen |\n|---|---|\n| Pacific | 236 |\n'
+            '</div>\n'
+            '<div class="categoria">\n'
+            '### Observaciones\n'
+            '- **Liderazgo:** ajustado\n'
+            '</div>\n'
+            '</div>'
+        )
+
+        assert "<h3>Top clientes</h3>" in html
+        assert "<table>" in html and "<td>Pacific</td>" in html
+        assert "<li><strong>Liderazgo:</strong> ajustado</li>" in html
+        assert "###" not in html and "|---|" not in html
+        assert "markdown=" not in html
+
+    def test_markdown_inside_a_section_is_rendered(self):
+        html = self.client.format_html("<section>\n## Resumen\n\n1. uno\n2. dos\n</section>")
+
+        assert "<h2>Resumen</h2>" in html
+        assert "<li>uno</li>" in html
+
+    def test_html_inside_a_div_stays_html(self):
+        html = self.client.format_html(
+            '<div class="x">\n  <table class="table">\n    <tbody>\n      <tr><td>1</td></tr>\n'
+            '    </tbody>\n  </table>\n  <p>Texto <b>b</b></p>\n</div>'
+        )
+
+        assert "<td>1</td>" in html and "<p>Texto <b>b</b></p>" in html
+        assert "<pre>" not in html and "<code>" not in html
+
+    def test_a_div_inside_fenced_code_is_left_alone(self):
+        html = self.client.format_html('```html\n<div class="x">\n### no\n</div>\n```')
+
+        assert "markdown=" not in html
+        assert "&lt;div class=&quot;x&quot;&gt;" in html or '&lt;div class="x"&gt;' in html
+
     def test_underscores_inside_words_are_not_emphasis(self):
         html = self.client.format_html("La columna fecha_venta y NO_LO_SE.")
 
