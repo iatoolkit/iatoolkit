@@ -8,7 +8,8 @@ on:
       - 'feature/**'
   pull_request:
     types: [opened, synchronize, reopened]
-    branches: [ main ]
+    # The default branch is master: with main here, no pull request ran the tests.
+    branches: [ master ]
 
 jobs:
   test:
