@@ -103,7 +103,7 @@ dependencies = [
 [project.optional-dependencies]
 # Parsing a document with the Docling pipeline rather than the basic provider.
 docling = [
-    "docling==2.142.0",
+    "docling==2.156.0",
 ]
 # Reading a scanned PDF. This extra is NOT enough to do OCR: pytesseract only
 # shells out to the tesseract binary, which pip cannot install. All three of
