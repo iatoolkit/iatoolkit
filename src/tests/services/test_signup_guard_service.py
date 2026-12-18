@@ -102,6 +102,29 @@ class TestSignupGuardService:
             assert self._check(self._form(), ip=f'198.51.100.{i}', email=email) is None
         assert self._check(self._form(), ip='198.51.100.9', email='R.O.Z.adickso@gmail.com') == 'email_rate_limit'
 
+    @pytest.mark.parametrize('ip', ['172.19.0.163', '10.0.0.1', '192.168.1.5', '127.0.0.1', 'fd00::1', None, 'unknown'])
+    def test_ip_rate_limit_skips_addresses_that_are_not_a_visitor(self, ip):
+        # behind an internal proxy every visitor shows the proxy's address
+        for i in range(SignupGuardService.MAX_SIGNUPS_PER_IP + 2):
+            assert self._check(self._form(), ip=ip, email=f'user{i}@example.com') is None
+        assert not any(isinstance(key, str) and key.startswith('signup_guard:ip:') for key in self.redis_store)
+
+    def test_valid_invitation_skips_the_rate_limits(self):
+        for i in range(SignupGuardService.MAX_SIGNUPS_PER_IP):
+            assert self._check(self._form(), email=f'user{i}@example.com') is None
+        assert self._check(self._form(), email='invited@example.com') == 'ip_rate_limit'
+        with patch('itsdangerous.timed.time.time', return_value=1_000_000), \
+                patch('iatoolkit.services.signup_guard_service.time.time', return_value=1_000_000):
+            for _ in range(SignupGuardService.MAX_SIGNUPS_PER_EMAIL + 2):
+                assert self.service.check('acme', self._form(), client_ip='203.0.113.7',
+                                          email='invited@example.com', invited=True) is None
+
+    def test_valid_invitation_still_needs_the_form(self):
+        with patch('itsdangerous.timed.time.time', return_value=1_000_000), \
+                patch('iatoolkit.services.signup_guard_service.time.time', return_value=1_000_000):
+            assert self.service.check('acme', self._form(website='http://spam'), client_ip='203.0.113.7',
+                                      email='invited@example.com', invited=True) == 'honeypot'
+
     def test_redis_down_does_not_block_signup(self):
         with patch('iatoolkit.services.signup_guard_service.RedisSessionManager.pipeline',
                    side_effect=ConnectionError('redis down')):

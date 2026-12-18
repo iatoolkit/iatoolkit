@@ -14,11 +14,17 @@ before any user is created or any email is sent, and add no step for a person:
 - a honeypot field hidden from people, which bots fill in;
 - per-IP and per-email rate limits in Redis.
 
+A signup that carries a valid invitation skips the rate limits: the token was
+mailed to that address, so the attempt is a person answering an admin. The IP
+limit also skips private addresses: behind an internal proxy every visitor
+shows the proxy's address, and one shared counter would block a whole company.
+
 A rejected bot is answered exactly like a successful signup (see SignupView), so
 it cannot learn which check stopped it. Only an expired token is reported, since
 that is a person who left the page open.
 """
 
+import ipaddress
 import logging
 import os
 import time
@@ -45,6 +51,9 @@ class SignupGuardService:
 
     _FORM_TOKEN_SALT = 'signup-form'
     _GMAIL_DOMAINS = {'gmail.com', 'googlemail.com'}
+    # addresses a proxy or container network uses (RFC 1918, carrier-grade NAT, IPv6 ULA)
+    _INTERNAL_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
+        '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', 'fc00::/7'))
 
     def __init__(self):
         self.serializer = URLSafeTimedSerializer(os.getenv("IATOOLKIT_SECRET_KEY"))
@@ -57,13 +66,17 @@ class SignupGuardService:
     def issue_form_token(self, company_short_name: str) -> str:
         return self.serializer.dumps(company_short_name, salt=self._FORM_TOKEN_SALT)
 
-    def check(self, company_short_name: str, form, client_ip: str | None, email: str | None) -> str | None:
-        """Return None when the signup may proceed, or the reason it was rejected."""
+    def check(self, company_short_name: str, form, client_ip: str | None, email: str | None,
+              invited: bool = False) -> str | None:
+        """Return None when the signup may proceed, or the reason it was rejected.
+
+        ``invited`` means the form carries a valid invitation for this email.
+        """
         if not self.is_enabled():
             return self.ALLOWED
 
         reason = self._check_form(company_short_name, form)
-        if reason is None:
+        if reason is None and not invited:
             reason = self._check_rate_limits(company_short_name, client_ip, email)
 
         if reason is not None:
@@ -100,7 +113,7 @@ class SignupGuardService:
         return None
 
     def _check_rate_limits(self, company_short_name: str, client_ip: str | None, email: str | None) -> str | None:
-        if client_ip and self._hit(f'signup_guard:ip:{client_ip}', self.IP_WINDOW_SECONDS) > self.MAX_SIGNUPS_PER_IP:
+        if self._is_public_ip(client_ip) and self._hit(f'signup_guard:ip:{client_ip}', self.IP_WINDOW_SECONDS) > self.MAX_SIGNUPS_PER_IP:
             return 'ip_rate_limit'
 
         normalized_email = self.normalize_email(email)
@@ -108,6 +121,17 @@ class SignupGuardService:
                 f'signup_guard:email:{normalized_email}', self.EMAIL_WINDOW_SECONDS) > self.MAX_SIGNUPS_PER_EMAIL:
             return 'email_rate_limit'
         return None
+
+    @staticmethod
+    def _is_public_ip(client_ip: str | None) -> bool:
+        """A private or local address is our own proxy, not the visitor."""
+        try:
+            address = ipaddress.ip_address(str(client_ip or '').strip())
+        except ValueError:
+            return False
+        if address.is_loopback or address.is_link_local or address.is_unspecified:
+            return False
+        return not any(address in network for network in SignupGuardService._INTERNAL_NETWORKS)
 
     @staticmethod
     def _hit(key: str, window_seconds: int) -> int:

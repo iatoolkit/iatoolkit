@@ -98,10 +98,23 @@ class SignupView(MethodView):
             current_lang = request.form.get("lang") or request.args.get("lang")
             invite_token = request.form.get("invite_token") or request.args.get("invite_token")
 
+            # a valid invitation for this email skips the rate limits: the link
+            # was mailed to that address by an admin
+            invited = False
+            if invite_token:
+                invitation_context = self.profile_service.signup_invitation_context(
+                    company_short_name, invite_token,
+                )
+                invited_email = invitation_context[1] if isinstance(invitation_context, tuple) else None
+                invited = bool(invited_email) and (
+                    str(invited_email).strip().lower() == str(email or "").strip().lower()
+                )
+
             # bots are stopped before any user is created or any email is sent
             rejection = self.signup_guard_service.check(
                 company_short_name, request.form,
-                client_ip=self.signup_guard_service.client_ip(request), email=email)
+                client_ip=self.signup_guard_service.client_ip(request), email=email,
+                invited=invited)
             if rejection == SignupGuardService.EXPIRED:
                 response = {"error": self.i18n_service.t('errors.signup.form_expired')}
             elif rejection is not None:

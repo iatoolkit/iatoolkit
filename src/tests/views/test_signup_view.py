@@ -232,7 +232,24 @@ class TestSignupView:
         self.profile_service.signup.assert_not_called()
         args, kwargs = self.signup_guard_service.check.call_args
         assert args[0] == 'test_company'
-        assert kwargs == {'client_ip': '203.0.113.7', 'email': 'victim@example.com'}
+        assert kwargs == {'client_ip': '203.0.113.7', 'email': 'victim@example.com', 'invited': False}
+
+    @pytest.mark.parametrize("invited_email, posted_email, expected", [
+        ("ana@acme.com", "Ana@Acme.com ", True),
+        ("ana@acme.com", "otra@acme.com", False),
+        (None, "ana@acme.com", False),
+    ])
+    def test_post_tells_the_bot_guard_when_the_invitation_matches_the_email(
+            self, invited_email, posted_email, expected):
+        self.profile_service.signup_invitation_context.return_value = (True, invited_email)
+        self.profile_service.signup.return_value = {"message": "ok", "invited_signup": False}
+
+        self.client.post("/test_company/signup", data={
+            "first_name": "Ana", "last_name": "P", "email": posted_email,
+            "password": "Secret123!", "confirm_password": "Secret123!", "invite_token": "tok",
+        })
+
+        assert self.signup_guard_service.check.call_args.kwargs['invited'] is expected
 
     @patch("iatoolkit.views.signup_view.render_template")
     def test_post_with_expired_form_asks_to_retry(self, mock_render_template):
