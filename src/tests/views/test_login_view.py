@@ -439,6 +439,49 @@ class TestLoginView:
         mock_state_store.discard.assert_not_called()
 
     @patch("iatoolkit.views.login_view.oauth_state_store", new_callable=_state_store_mock)
+    def test_google_login_start_keeps_a_safe_failure_target(self, mock_state_store):
+        self.client.get(
+            f"/{self.company_short_name}/login/google?lang=es"
+            f"&failure_next=/{self.company_short_name}/api/mcp/authorize%3Fstate%3Ds1"
+        )
+        saved_state = mock_state_store.save.call_args.args[2]
+        assert saved_state["failure_target"] == f"/{self.company_short_name}/api/mcp/authorize?state=s1"
+
+        self.client.get(f"/{self.company_short_name}/login/google?failure_next=https://evil.example/x")
+        assert "failure_target" not in mock_state_store.save.call_args.args[2]
+
+    def test_google_login_start_when_disabled_goes_back_to_the_failure_target(self):
+        self.google_auth_client.is_enabled.return_value = False
+
+        resp = self.client.get(
+            f"/{self.company_short_name}/login/google?lang=es&failure_next=/{self.company_short_name}/api/mcp/authorize"
+        )
+
+        assert resp.headers["Location"] == f"http://localhost/{self.company_short_name}/api/mcp/authorize"
+
+    @pytest.mark.parametrize("query", ["code=auth-code", "error=access_denied"])
+    @patch("iatoolkit.views.login_view.oauth_state_store", new_callable=_state_store_mock)
+    def test_google_login_callback_failure_goes_back_to_the_failure_target(self, mock_state_store, query):
+        """The MCP sign-in page asks for its own errors: they are flashed there, not on the home."""
+        mock_state_store.peek.side_effect = _peek_from({
+            "oauth-state": {
+                "nonce": "oauth-nonce",
+                "company_short_name": self.company_short_name,
+                "lang": "es",
+                "next_target": f"/{self.company_short_name}/api/mcp/authorize?state=s1",
+                "failure_target": f"/{self.company_short_name}/api/mcp/authorize?state=s1",
+            }
+        })
+        self.auth_service.login_google_user.return_value = {"success": False, "message": "No eres miembro"}
+
+        resp = self.client.get(f"/auth/google/callback?state=oauth-state&{query}")
+
+        assert resp.status_code == 302
+        assert resp.headers["Location"] == f"http://localhost/{self.company_short_name}/api/mcp/authorize?state=s1"
+        with self.client.session_transaction() as session:
+            assert session["_flashes"][0][0] == "error"
+
+    @patch("iatoolkit.views.login_view.oauth_state_store", new_callable=_state_store_mock)
     def test_google_login_callback_rejects_invalid_state(self, mock_state_store):
         mock_state_store.peek.return_value = None
 

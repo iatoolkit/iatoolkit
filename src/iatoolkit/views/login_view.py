@@ -30,6 +30,18 @@ from iatoolkit.common.user_errors import unexpected_error_message
 GOOGLE_STATE_NAMESPACE = "google"
 
 
+def _failure_redirect(company_short_name: str, lang: str, failure_target: str | None):
+    """Where a sign-in that failed goes: the page that asked for it, else the company home.
+
+    A page that starts the Google sign-in for its own purpose (the MCP sign-in page in
+    enterprise) passes `failure_next` so the error is shown there, flashed, rather than
+    on a home the person never saw.
+    """
+    if failure_target:
+        return redirect(urljoin(request.url_root, failure_target.lstrip('/')))
+    return redirect(url_for('home', company_short_name=company_short_name, lang=lang))
+
+
 def _normalize_safe_next_target(raw_target: str | None) -> str | None:
     target = str(raw_target or "").strip()
     if not target:
@@ -152,6 +164,7 @@ class GoogleLoginStartView(MethodView):
     def get(self, company_short_name: str):
         current_lang = request.args.get('lang') or 'en'
         next_target = _normalize_safe_next_target(request.args.get('next'))
+        failure_target = _normalize_safe_next_target(request.args.get('failure_next'))
         company = self.profile_service.get_company_by_short_name(company_short_name)
         if not company:
             return render_template(
@@ -161,7 +174,7 @@ class GoogleLoginStartView(MethodView):
 
         if not self.google_auth_client.is_enabled():
             flash(self.i18n_service.t('errors.auth.google_login_not_available'), 'error')
-            return redirect(url_for('home', company_short_name=company_short_name, lang=current_lang))
+            return _failure_redirect(company_short_name, current_lang, failure_target)
 
         state = secrets.token_urlsafe(24)
         nonce = secrets.token_urlsafe(24)
@@ -177,6 +190,8 @@ class GoogleLoginStartView(MethodView):
         }
         if next_target:
             pending_state['next_target'] = next_target
+        if failure_target:
+            pending_state['failure_target'] = failure_target
         oauth_state_store.save(GOOGLE_STATE_NAMESPACE, state, pending_state)
 
         try:
@@ -194,7 +209,7 @@ class GoogleLoginStartView(MethodView):
             )
         except Exception:
             flash(self.i18n_service.t('errors.auth.google_login_failed'), 'error')
-            return redirect(url_for('home', company_short_name=company_short_name, lang=current_lang))
+            return _failure_redirect(company_short_name, current_lang, failure_target)
 
         return oauth_state_store.with_binding_cookie(redirect(authorization_url))
 
@@ -210,6 +225,7 @@ class GoogleLoginCallbackView(BaseLoginView):
         company_short_name = (pending_state or {}).get('company_short_name')
         current_lang = (pending_state or {}).get('lang') or request.args.get('lang') or 'en'
         next_target = _normalize_safe_next_target((pending_state or {}).get('next_target'))
+        failure_target = _normalize_safe_next_target((pending_state or {}).get('failure_target'))
 
         if pending_state and pending_state.get('global'):
             return self._finish_global_login(state, code, oauth_error, pending_state)
@@ -234,7 +250,7 @@ class GoogleLoginCallbackView(BaseLoginView):
                 bool(code),
             )
             flash(self.i18n_service.t('errors.auth.google_login_failed'), 'error')
-            return redirect(url_for('home', company_short_name=company_short_name, lang=current_lang))
+            return _failure_redirect(company_short_name, current_lang, failure_target)
 
         oauth_state_store.discard(GOOGLE_STATE_NAMESPACE, state)
 
@@ -270,7 +286,7 @@ class GoogleLoginCallbackView(BaseLoginView):
                 auth_response.get('message'),
             )
             flash(auth_response.get('message') or self.i18n_service.t('errors.auth.google_login_failed'), 'error')
-            return redirect(url_for('home', company_short_name=company_short_name, lang=current_lang))
+            return _failure_redirect(company_short_name, current_lang, failure_target)
 
         if next_target:
             redirect_target = urljoin(request.url_root, next_target.lstrip('/'))
