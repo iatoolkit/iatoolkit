@@ -1,8 +1,10 @@
 # IAToolkit Core
 
 Claude Code entry point for this repo. The working rules and architecture context
-are shared across the IAToolkit repos and live in two places:
+are shared across the IAToolkit repos and live in three places:
 
+- `../iatoolkit-enterprise/docs/resumen-producto.md` — start here: product summary, vocabulary,
+  modules, rules and delivery (in Spanish).
 - `agents.md` — the rules for this repo.
 - `../iatoolkit-enterprise/docs/workspace-agents.md` — cross-repo working rules.
 - `../iatoolkit-enterprise/docs/architecture/iatoolkit-architecture.md` —

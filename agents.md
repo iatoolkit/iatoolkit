@@ -2,6 +2,8 @@
 
 Global IAToolkit architecture context:
 
+- Product summary, read first (in Spanish):
+  `../iatoolkit-enterprise/docs/resumen-producto.md`
 - Shared architecture memory:
   `../iatoolkit-enterprise/docs/architecture/iatoolkit-architecture.md`
 - Parent Codex context:
