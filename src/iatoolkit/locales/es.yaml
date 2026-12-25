@@ -2841,6 +2841,7 @@ ui:
     bundle_import_modal_title: "Importar paquete de configuración"
     bundle_zip_label: "ZIP del paquete"
     bundle_import_select_components: "Selecciona los componentes a importar:"
+    bundle_select_all: "Seleccionar todo"
     chat_context_preview_title: "Contexto de chat del usuario actual"
     chat_context_preview_subtitle: "Vista lógica del contexto conversacional activo para este usuario."
     chat_context_preview_block_label: "Contexto Enviado"

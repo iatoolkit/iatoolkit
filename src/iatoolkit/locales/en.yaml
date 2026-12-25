@@ -2823,6 +2823,7 @@ ui:
     bundle_import_modal_title: "Import Configuration Bundle"
     bundle_zip_label: "Bundle ZIP"
     bundle_import_select_components: "Select components to import:"
+    bundle_select_all: "Select all"
     chat_context_preview_title: "Current user chat context"
     chat_context_preview_subtitle: "Logical view of the active conversational context for this user."
     chat_context_preview_block_label: "Sent Context"
