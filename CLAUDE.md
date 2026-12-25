@@ -4,8 +4,8 @@ Claude Code entry point for this repo. The working rules and architecture contex
 are shared across the IAToolkit repos and live in two places:
 
 - `agents.md` — the rules for this repo.
-- `/Users/fernando/Documents/software/AGENTS.md` — cross-repo working rules.
-- `/Users/fernando/Documents/software/architecture/iatoolkit-architecture.md` —
+- `../iatoolkit-enterprise/docs/workspace-agents.md` — cross-repo working rules.
+- `../iatoolkit-enterprise/docs/architecture/iatoolkit-architecture.md` —
   architecture context and the full database schema protocol.
 
 **Read those before changing anything.** The rules below are repeated here because

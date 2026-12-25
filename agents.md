@@ -3,9 +3,9 @@
 Global IAToolkit architecture context:
 
 - Shared architecture memory:
-  `/Users/fernando/Documents/software/architecture/iatoolkit-architecture.md`
+  `../iatoolkit-enterprise/docs/architecture/iatoolkit-architecture.md`
 - Parent Codex context:
-  `/Users/fernando/Documents/software/AGENTS.md`
+  `../iatoolkit-enterprise/docs/workspace-agents.md`
 - This repo is the open-source core framework. Generic assistant behavior,
   base services, SQL/RAG/tool primitives, prompts, repositories and reusable
   company-module mechanics belong here.
