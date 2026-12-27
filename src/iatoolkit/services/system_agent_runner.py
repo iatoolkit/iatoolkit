@@ -66,6 +66,9 @@ class SystemAgentRunner:
     not have), and a call that fails with a picked model is retried once with
     the company's default, so a bad choice never stops the agent.
 
+    A `platform_only` agent is not any tenant's work: with a platform model it runs on
+    that one, enabled for the company or not, and never falls back to the company's.
+
     The platform's settings (default model, on/off) come from a provider the
     deployment registers (`register_platform_settings_provider`); without one,
     every agent is on and has no platform model.
@@ -155,6 +158,7 @@ class SystemAgentRunner:
         resolved = self.resolve_model(company.short_name, agent, platform=platform)
         if not resolved.model:
             raise SystemAgentUnavailable(f"{company.short_name} has no model for system agent '{agent.key}'")
+        platform_model = getattr(agent, "platform_only", False) and resolved.source == self.SOURCE_PLATFORM
         prompt = self.render_prompt(agent, inputs)
         images = list(images or [])
 
@@ -181,7 +185,7 @@ class SystemAgentRunner:
             return invoke(resolved.model)
         except Exception as exc:
             fallback = self._company_default(company.short_name)
-            if resolved.source == self.SOURCE_COMPANY or not fallback or fallback == resolved.model:
+            if platform_model or resolved.source == self.SOURCE_COMPANY or not fallback or fallback == resolved.model:
                 raise
             if agent.requires_vision and not self.supports_images(company.short_name, fallback):
                 raise
@@ -213,6 +217,9 @@ class SystemAgentRunner:
         `platform` the agent's platform settings, when the caller already read
         them: resolving many agents then costs one read of each.
         """
+        platform = platform or self.platform_settings(agent.key)
+        if getattr(agent, "platform_only", False) and platform.default_model:
+            return ResolvedModel(platform.default_model, self.SOURCE_PLATFORM)
         default_model, available = llm_configuration or self.configuration_service.get_llm_configuration(company_short_name)
         # A decision model (BL-008) answers questions, not prompts: never a system agent's model.
         enabled = self._model_ids(chat_models(available))
@@ -234,7 +241,6 @@ class SystemAgentRunner:
                 "System agent '%s' of %s: model '%s' is no longer enabled; using the next level.",
                 agent.key, company_short_name, chosen,
             )
-        platform = platform or self.platform_settings(agent.key)
         ignored_platform = None
         if platform.default_model:
             if usable(platform.default_model):

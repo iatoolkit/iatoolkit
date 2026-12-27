@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -273,3 +274,34 @@ class TestVision:
         assert runner.supports_images("acme", "gpt-default") is True
         config.get_llm_model_config.return_value = {"provider": "deepseek"}
         assert runner.supports_images("acme", "deepseek-chat") is False
+
+
+class TestPlatformOnly:
+    """An agent that is the platform's own work and no tenant's."""
+
+    @pytest.fixture(autouse=True)
+    def platform_only(self, monkeypatch):
+        agent = replace(SystemAgentCatalog.get("memory_question_review"), platform_only=True)
+        monkeypatch.setattr(SystemAgentCatalog, "get", classmethod(lambda cls, key: agent))
+
+    def test_it_runs_on_the_platform_model_whatever_the_company_has(self, runner, llm, config, platform):
+        config.sections["system_agents"] = {"memory_question_review": {"model": "claude-smart"}}
+        platform["memory_question_review"] = PlatformAgentSettings(default_model="not-enabled")
+
+        runner.run(COMPANY, "memory_question_review", review_inputs(), user_identifier="service:x")
+
+        assert llm.invoke.call_args.kwargs["model"] == "not-enabled"
+
+    def test_a_failure_does_not_fall_back_to_the_company_default(self, runner, llm, platform):
+        platform["memory_question_review"] = PlatformAgentSettings(default_model="not-enabled")
+        llm.invoke.side_effect = RuntimeError("down")
+
+        with pytest.raises(RuntimeError):
+            runner.run(COMPANY, "memory_question_review", review_inputs(), user_identifier="service:x")
+
+        assert llm.invoke.call_count == 1
+
+    def test_without_a_platform_model_it_runs_like_any_other(self, runner, llm):
+        runner.run(COMPANY, "memory_question_review", review_inputs(), user_identifier="service:x")
+
+        assert llm.invoke.call_args.kwargs["model"] == "gpt-default"
