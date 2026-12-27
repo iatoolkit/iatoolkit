@@ -13,6 +13,13 @@ on:
 
 jobs:
   test:
+    # The release workflow runs this suite right before making the version commit, so it
+    # is not run again here. Both conditions are needed: only that workflow pushes as the
+    # App, and a version commit made by hand still runs it.
+    if: >-
+      ${{ !(github.event_name == 'push'
+            && github.actor == 'iatoolkit-release[bot]'
+            && contains(github.event.head_commit.message, 'Release-Run: ')) }}
     runs-on: ubuntu-latest
 
     steps:
