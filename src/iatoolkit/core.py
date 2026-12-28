@@ -9,6 +9,7 @@ from flask_injector import FlaskInjector
 from flask_bcrypt import Bcrypt
 from flask_cors import CORS
 from iatoolkit.common.exceptions import IAToolkitException
+from iatoolkit.common.graph_injector import GraphInjector
 from iatoolkit.repositories.database_manager import DatabaseManager
 from iatoolkit.common.interfaces.asset_storage import AssetRepository
 from iatoolkit.common.interfaces.secret_provider import SecretProvider
@@ -83,7 +84,7 @@ class IAToolkit:
         self.config = config or {}
         self.app = None
         self.db_manager = None
-        self._injector = Injector()         # init empty injector
+        self._injector = GraphInjector()    # init empty injector
         self.version = IATOOLKIT_VERSION
         self.license = "Community Edition"
         self.is_community = True
