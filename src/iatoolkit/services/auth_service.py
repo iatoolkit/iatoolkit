@@ -6,7 +6,7 @@
 from flask import request, has_request_context
 from injector import inject
 from iatoolkit.common.audit_log import emit_audit_event
-from iatoolkit.common import rate_limiter
+from iatoolkit.common import rate_limiter, security_counters
 from iatoolkit.services.profile_service import ProfileService
 from iatoolkit.services.api_key_service import ApiKeyService
 from iatoolkit.services.jwt_service import JWTService
@@ -63,6 +63,7 @@ class AuthService:
 
         if not auth_response.get('success'):
             rate_limiter.record_failure('login_account', email, rate_limiter.LOGIN_FAILURES_PER_ACCOUNT)
+            security_counters.login_failed(email)
             self.log_access(
                 company_short_name=company_short_name,
                 user_identifier=email,
@@ -72,6 +73,7 @@ class AuthService:
             )
         else:
             rate_limiter.clear('login_account', email)
+            security_counters.login_succeeded(email)
             self.log_access(
                 company_short_name=company_short_name,
                 auth_type='local',
@@ -295,6 +297,7 @@ class AuthService:
         auth_response = self.profile_service.authenticate_local_credentials(email=email, password=password)
         if not auth_response.get('success'):
             rate_limiter.record_failure('login_account', email, rate_limiter.LOGIN_FAILURES_PER_ACCOUNT)
+            security_counters.login_failed(email)
             self.log_access(
                 company_short_name=self.GLOBAL_ACCESS_SCOPE,
                 user_identifier=email,
@@ -305,6 +308,7 @@ class AuthService:
             return auth_response
 
         rate_limiter.clear('login_account', email)
+        security_counters.login_succeeded(email)
         self.profile_service.set_global_identity(auth_response['user_identifier'], 'local')
         self.log_access(
             company_short_name=self.GLOBAL_ACCESS_SCOPE,
@@ -419,6 +423,7 @@ class AuthService:
         api_key_entry = self.api_key_service.get_active_api_key_entry(api_key)
         if not api_key_entry:
             rate_limiter.record_failure('api_key_ip', client_ip, rate_limiter.INVALID_API_KEYS_PER_IP)
+            security_counters.count(security_counters.API_KEY_INVALID)
             # Never the key itself: a mistyped or just-rotated key would end up in the logs.
             logging.warning("Invalid or inactive IAToolkit API Key: %s", self.key_fingerprint(api_key))
             return {"success": False,
@@ -520,8 +525,12 @@ class AuthService:
         session = self.db_manager.scoped_session()
         try:
             # Capturar datos del contexto de la petición de Flask
-            source_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
-            path = request.path
+            # The address the limits use: the client can write anything in X-Forwarded-For.
+            # All three cut, or a long value would leave the attempt unrecorded: the model has
+            # no lengths, but the table of an older database does.
+            source_ip = str(rate_limiter.client_ip(request) or '')[:45]
+            path = request.path[:255]
+            user_identifier = user_identifier[:255] if isinstance(user_identifier, str) else user_identifier
             ua = request.headers.get('User-Agent', '')
             ua_hash = hashlib.sha256(ua.encode()).hexdigest()[:16] if ua else None
 

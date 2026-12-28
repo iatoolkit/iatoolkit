@@ -765,6 +765,25 @@ class TestAuthServiceLogAccess:
 
         captured_log = self.mock_session.add.call_args[0][0]
 
+    def test_log_access_does_not_believe_a_forged_address(self):
+        """The left of X-Forwarded-For is whatever the client wrote."""
+        with self.app.test_request_context(headers={"X-Forwarded-For": "1.1.1.1, 203.0.113.7"}):
+            self.service.log_access("acme", "local", "failure")
+        with self.app.test_request_context(
+                headers={"X-Forwarded-For": "1.1.1.1, 172.71.0.1", "CF-Connecting-IP": "203.0.113.8"}):
+            self.service.log_access("acme", "local", "failure")
+
+        logs = [call.args[0] for call in self.mock_session.add.call_args_list]
+        assert [log.source_ip for log in logs] == ["203.0.113.7", "203.0.113.8"]
+
+    def test_log_access_cuts_what_does_not_fit_its_column(self):
+        """A long value must not leave the attempt out of the log."""
+        with self.app.test_request_context("/" + "p" * 400, headers={"X-Forwarded-For": "9" * 200}):
+            self.service.log_access("acme", "local", "failure", user_identifier="u" * 400)
+
+        log = self.mock_session.add.call_args[0][0]
+        assert (len(log.source_ip), len(log.request_path), len(log.user_identifier)) == (45, 255, 255)
+
     def test_log_access_handles_missing_user_agent(self):
         """Test that user_agent_hash is None if the User-Agent header is missing."""
         with self.app.test_request_context():  # No User-Agent header

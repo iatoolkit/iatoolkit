@@ -22,6 +22,7 @@ import hashlib
 import logging
 import os
 
+from iatoolkit.common import security_counters
 from iatoolkit.infra.redis_session_manager import RedisSessionManager
 
 KEY_PREFIX = "iat:ratelimit"
@@ -74,9 +75,12 @@ def over_limit(bucket: str, identity: str | None, limit: tuple[int, int]) -> boo
     if not identity or not enabled():
         return False
     max_hits, window = limit
-    over = _incr(_key(bucket, identity), window) > max_hits
+    hits = _incr(_key(bucket, identity), window)
+    over = hits > max_hits
     if over:
         logging.warning("event=rate_limited bucket=%s", bucket)
+    if hits == max_hits + 1:
+        security_counters.count(security_counters.BLOCKED)
     return over
 
 
@@ -92,8 +96,8 @@ def is_blocked(bucket: str, identity: str | None, limit: tuple[int, int]) -> boo
 
 
 def record_failure(bucket: str, identity: str | None, limit: tuple[int, int]) -> None:
-    if identity and enabled():
-        _incr(_key(bucket, identity), limit[1])
+    if identity and enabled() and _incr(_key(bucket, identity), limit[1]) == limit[0]:
+        security_counters.count(security_counters.BLOCKED)
 
 
 def clear(bucket: str, identity: str | None) -> None:
