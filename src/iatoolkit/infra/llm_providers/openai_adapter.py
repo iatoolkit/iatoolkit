@@ -17,6 +17,7 @@ from iatoolkit.infra.llm_providers.attachment_mime import (
 import mimetypes
 import re
 import base64
+import time
 
 
 class OpenAIAdapter:
@@ -24,6 +25,14 @@ class OpenAIAdapter:
 
     #: Can report text and reasoning as they arrive (BL-023).
     supports_streaming = True
+
+    #: The client is built with `max_retries=0` (`LLMProxy.DEFAULT_MAX_RETRIES`),
+    #: so one bad answer from the provider, or from a gateway in front of it,
+    #: failed the whole task. Only failures where the request was turned away are
+    #: retried: a connection that never opened, and 502/503. A timeout or a 504 is
+    #: not, because the provider may already be generating (and charging).
+    _TRANSIENT_STATUS_CODES = frozenset({502, 503})
+    _TRANSIENT_RETRY_DELAYS_SECONDS = (1.0, 3.0)
 
     def __init__(self, openai_client):
         self.client = openai_client
@@ -98,7 +107,7 @@ class OpenAIAdapter:
                 self._request_reasoning_summary(params, model, carries_reasoning)
                 openai_response = self._create_streamed_response(params, stream_callbacks)
             else:
-                openai_response = self.client.responses.create(**params)
+                openai_response = self._create_with_retry(params)
 
             # Mapear la respuesta a estructura común
             return self._map_openai_response(openai_response)
@@ -110,6 +119,30 @@ class OpenAIAdapter:
             logging.error(error_message)
 
             raise IAToolkitException(IAToolkitException.ErrorType.LLM_ERROR, error_message)
+
+    @classmethod
+    def _is_transient(cls, error: Exception) -> bool:
+        if isinstance(error, openai.APITimeoutError):  # a subclass of APIConnectionError
+            return False
+        if isinstance(error, openai.APIConnectionError):
+            return True
+        return isinstance(error, openai.APIStatusError) and error.status_code in cls._TRANSIENT_STATUS_CODES
+
+    def _create_with_retry(self, params: Dict[str, Any]):
+        """`responses.create`, asked again when the request was turned away.
+
+        With `stream=True` this covers only opening the stream: once text is
+        arriving, a failure is never retried (BL-023).
+        """
+        for attempt, delay in enumerate(self._TRANSIENT_RETRY_DELAYS_SECONDS, start=1):
+            try:
+                return self.client.responses.create(**params)
+            except Exception as e:
+                if not self._is_transient(e):
+                    raise
+                logging.warning("OpenAI call turned away (attempt %s); retrying in %ss: %s", attempt, delay, e)
+                time.sleep(delay)
+        return self.client.responses.create(**params)
 
     #: Clients whose organization OpenAI refused reasoning summaries to (it
     #: requires a verified organization): not asked again in this process.
@@ -161,7 +194,7 @@ class OpenAIAdapter:
         final_response = None
         failure = None
         summary_parts_seen = set()
-        stream = self.client.responses.create(**params, stream=True)
+        stream = self._create_with_retry({**params, "stream": True})
         try:
             for event in stream:
                 stream_callbacks.raise_if_cancelled()

@@ -4,8 +4,10 @@
 # IAToolkit is open source software.
 
 
+import httpx
+import openai
 import pytest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from iatoolkit.infra.llm_providers.openai_adapter import OpenAIAdapter
 from iatoolkit.infra.llm_response import LLMResponse, ToolCall, Usage
 from iatoolkit.common.exceptions import IAToolkitException
@@ -688,3 +690,59 @@ def test_the_proxy_decides_whether_reasoning_travels():
 
     adapter.create_response(model='some-new-model', input=[{'role': 'user', 'content': 'x'}], carries_reasoning=True)
     assert client.responses.create.call_args.kwargs['include'] == ['reasoning.encrypted_content']
+
+
+_REQUEST = httpx.Request("POST", "https://api.openai.com/v1/responses")
+
+
+def _status_error(status_code):
+    return openai.APIStatusError(
+        f"Error code: {status_code}", response=httpx.Response(status_code, request=_REQUEST), body=None)
+
+
+def _ok_response():
+    response = MagicMock()
+    response.id, response.model, response.status = 'r', 'gpt-5', 'completed'
+    response.output, response.output_text, response.usage = [], 'ok', None
+    return response
+
+
+@pytest.mark.parametrize("error", [
+    _status_error(503), _status_error(502), openai.APIConnectionError(request=_REQUEST),
+])
+@patch("iatoolkit.infra.llm_providers.openai_adapter.time.sleep")
+def test_a_call_turned_away_is_asked_again(mock_sleep, error):
+    client = MagicMock()
+    client.responses.create.side_effect = [error, _ok_response()]
+
+    result = OpenAIAdapter(openai_client=client).create_response(model='gpt-5', input=[])
+
+    assert result.output_text == 'ok'
+    assert client.responses.create.call_count == 2
+    mock_sleep.assert_called_once_with(1.0)
+
+
+@patch("iatoolkit.infra.llm_providers.openai_adapter.time.sleep")
+def test_a_provider_that_stays_down_fails_after_three_attempts(mock_sleep):
+    client = MagicMock()
+    client.responses.create.side_effect = _status_error(503)
+
+    with pytest.raises(IAToolkitException, match="Error calling OpenAI API"):
+        OpenAIAdapter(openai_client=client).create_response(model='gpt-5', input=[])
+
+    assert client.responses.create.call_count == 3
+
+
+@pytest.mark.parametrize("error", [
+    _status_error(400), _status_error(429), _status_error(504), openai.APITimeoutError(request=_REQUEST),
+])
+@patch("iatoolkit.infra.llm_providers.openai_adapter.time.sleep")
+def test_a_refusal_or_a_call_that_may_be_running_is_not_repeated(mock_sleep, error):
+    client = MagicMock()
+    client.responses.create.side_effect = error
+
+    with pytest.raises(IAToolkitException):
+        OpenAIAdapter(openai_client=client).create_response(model='gpt-5', input=[])
+
+    assert client.responses.create.call_count == 1
+    mock_sleep.assert_not_called()
