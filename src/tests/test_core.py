@@ -28,7 +28,7 @@ class TestIAToolkit(unittest.TestCase):
 
     @patch('iatoolkit.core.DatabaseManager')
     @patch('iatoolkit.core.FlaskInjector')
-    @patch('iatoolkit.core.Injector')
+    @patch('iatoolkit.core.GraphInjector')
     def test_create_iatoolkit_initialization(self, mock_injector_cls, mock_flask_injector, mock_db_manager_cls):
         """Test that create_iatoolkit initializes the Flask app and core components correctly."""
 
