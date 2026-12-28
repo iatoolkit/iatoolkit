@@ -34,7 +34,7 @@ from sqlalchemy import update
 from iatoolkit.common.interfaces.signup_policy_resolver import SignupPolicyResolver
 from iatoolkit.services.signup_policy_resolver import AllowAllSignupPolicyResolver
 from iatoolkit.common import access
-from iatoolkit.common import rate_limiter
+from iatoolkit.common import rate_limiter, security_counters
 from iatoolkit.common.user_errors import unexpected_error_message
 
 
@@ -1082,6 +1082,7 @@ class ProfileService:
             hashed_password = self.bcrypt.generate_password_hash(new_password).decode('utf-8')
             self.profile_repo.update_password(email, hashed_password)
             self.profile_repo.reset_temp_code(email)
+            security_counters.forget_failures(email)
 
             return {"message": self.i18n_service.t('flash_messages.password_changed_success')}
         except Exception as e:

@@ -31,6 +31,7 @@ import time
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
+from iatoolkit.common import security_counters
 from iatoolkit.infra.redis_session_manager import RedisSessionManager
 
 
@@ -85,6 +86,8 @@ class SignupGuardService:
                 "signup rejected: reason=%s company=%s ip=%s email_domain=%s",
                 reason, company_short_name, client_ip or '-', email_domain,
             )
+            if reason != self.EXPIRED:  # that one is a person who left the page open
+                security_counters.count(security_counters.SIGNUP_REJECTED)
         return reason
 
     def _check_form(self, company_short_name: str, form) -> str | None:
