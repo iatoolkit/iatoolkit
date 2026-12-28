@@ -13,6 +13,7 @@ from injector import inject, singleton
 from iatoolkit.common.exceptions import IAToolkitException
 from iatoolkit.infra.call_service import CallServiceClient
 from iatoolkit.common.interfaces.secret_provider import SecretProvider
+from iatoolkit.repositories.database_manager import DatabaseManager
 from iatoolkit.services.configuration_service import ConfigurationService
 
 
@@ -24,10 +25,12 @@ class HttpToolService:
     def __init__(self,
                  call_service: CallServiceClient,
                  secret_provider: SecretProvider,
-                 config_service: ConfigurationService):
+                 config_service: ConfigurationService,
+                 db_manager: DatabaseManager = None):
         self.call_service = call_service
         self.secret_provider = secret_provider
         self.config_service = config_service
+        self.db_manager = db_manager
 
         # Registry of alternate transports for execution_config.transport
         # values other than the built-in "direct". Populated by plugins
@@ -96,6 +99,7 @@ class HttpToolService:
         timeout_ms = request_cfg.get("timeout_ms") or 30000
         timeout = (5, float(timeout_ms) / 1000.0)
 
+        self._release_database_connection()
         response_data, status_code = self._call(method, url, params, headers, json_payload, timeout)
 
         return self._build_response(
@@ -134,6 +138,7 @@ class HttpToolService:
         json_payload = self._build_json_payload(request_cfg, input_data)
         timeout_ms = request_cfg.get("timeout_ms") or 30000
 
+        self._release_database_connection()
         try:
             response_data, status_code = handler(
                 company_short_name=company_short_name,
@@ -168,6 +173,14 @@ class HttpToolService:
             response_data=response_data,
             status_code=status_code,
         )
+
+    def _release_database_connection(self) -> None:
+        """Hands the request's database connection back to the pool while it waits
+        on the external service, as LLMProxy does before a provider call. A burst
+        of tool calls to a slow service otherwise holds every connection of the
+        process, and the other requests time out waiting for one."""
+        if self.db_manager is not None:
+            self.db_manager.release_idle_transaction()
 
     def _call(self,
               method: str,
