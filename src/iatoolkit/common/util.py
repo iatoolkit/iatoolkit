@@ -19,8 +19,9 @@ from jinja2 import FileSystemLoader
 # methods while leaving everything a prompt legitimately needs (variables,
 # loops, conditionals, filters, includes) intact.
 from jinja2.sandbox import ImmutableSandboxedEnvironment
-from datetime import datetime, date
+from datetime import datetime, date, time, timedelta
 from decimal import Decimal
+from uuid import UUID
 import yaml
 from cryptography.fernet import Fernet
 import base64
@@ -150,8 +151,10 @@ class Utility:
         return f'{template_name}_{lang}.html'
 
     def serialize(self, obj):
-        if isinstance(obj, datetime) or isinstance(obj, date):
+        if isinstance(obj, (datetime, date, time)):
             return obj.isoformat()
+        elif isinstance(obj, (timedelta, UUID)):
+            return str(obj)
         elif isinstance(obj, Decimal):
             return float(obj)
         elif isinstance(obj, bytes):

@@ -8,8 +8,9 @@ from unittest.mock import MagicMock, patch, mock_open
 from iatoolkit.common.exceptions import IAToolkitException
 import os
 from iatoolkit.common.util import Utility
-from datetime import datetime, date
+from datetime import datetime, date, time, timedelta
 from decimal import Decimal
+from uuid import UUID
 from cryptography.fernet import Fernet
 from flask import Flask
 
@@ -128,6 +129,13 @@ class TestUtil:
         test_date = date(2024, 1, 1)
         result = self.util.serialize(test_date)
         assert result == "2024-01-01"
+
+    def test_serialize_the_other_types_a_sql_column_brings(self):
+        """time, interval and uuid columns."""
+        assert self.util.serialize(time(9, 30)) == "09:30:00"
+        assert self.util.serialize(timedelta(hours=1, minutes=5)) == "1:05:00"
+        identifier = UUID("12345678-1234-5678-1234-567812345678")
+        assert self.util.serialize(identifier) == str(identifier)
 
     def test_serialize_decimal(self):
         """Test serialización de Decimal"""
