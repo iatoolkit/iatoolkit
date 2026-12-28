@@ -711,7 +711,7 @@ def _ok_response():
     _status_error(503), _status_error(502), openai.APIConnectionError(request=_REQUEST),
 ])
 @patch("iatoolkit.infra.llm_providers.openai_adapter.time.sleep")
-def test_a_call_turned_away_is_asked_again(mock_sleep, error):
+def test_a_passing_failure_is_asked_again(mock_sleep, error):
     client = MagicMock()
     client.responses.create.side_effect = [error, _ok_response()]
 

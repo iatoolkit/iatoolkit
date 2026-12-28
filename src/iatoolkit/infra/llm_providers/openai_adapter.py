@@ -28,9 +28,11 @@ class OpenAIAdapter:
 
     #: The client is built with `max_retries=0` (`LLMProxy.DEFAULT_MAX_RETRIES`),
     #: so one bad answer from the provider, or from a gateway in front of it,
-    #: failed the whole task. Only failures where the request was turned away are
-    #: retried: a connection that never opened, and 502/503. A timeout or a 504 is
-    #: not, because the provider may already be generating (and charging).
+    #: failed the whole task. A connection that never opened and a 502/503 are
+    #: asked again. A gateway can answer 503 after a minute of waiting, so the
+    #: repeat may pay for a second generation: it is rare, and losing the task
+    #: costs more. A timeout or a 504 is not repeated: it already took the whole
+    #: wait, and the provider may still be generating.
     _TRANSIENT_STATUS_CODES = frozenset({502, 503})
     _TRANSIENT_RETRY_DELAYS_SECONDS = (1.0, 3.0)
 
@@ -129,7 +131,7 @@ class OpenAIAdapter:
         return isinstance(error, openai.APIStatusError) and error.status_code in cls._TRANSIENT_STATUS_CODES
 
     def _create_with_retry(self, params: Dict[str, Any]):
-        """`responses.create`, asked again when the request was turned away.
+        """`responses.create`, asked again after a passing failure.
 
         With `stream=True` this covers only opening the stream: once text is
         arriving, a failure is never retried (BL-023).
@@ -140,7 +142,7 @@ class OpenAIAdapter:
             except Exception as e:
                 if not self._is_transient(e):
                     raise
-                logging.warning("OpenAI call turned away (attempt %s); retrying in %ss: %s", attempt, delay, e)
+                logging.warning("OpenAI call failed (attempt %s); retrying in %ss: %s", attempt, delay, e)
                 time.sleep(delay)
         return self.client.responses.create(**params)
 
