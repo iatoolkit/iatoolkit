@@ -37,4 +37,3 @@ they are the ones that cause damage when missed.
 - Tests: `uv run pytest`. `pyproject.toml` declares `testpaths` and
   `pythonpath`, so `PYTHONPATH=./src` is no longer needed and the suite behaves
   the same from the CLI and from PyCharm.
-- Do not create GitHub branches unless Fernando asks.
