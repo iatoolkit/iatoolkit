@@ -58,7 +58,7 @@ This modularity allows **true multi-tenancy**.
 
 IAToolkit integrates naturally with:
 
-- **SQL databases** (PostgreSQL, MySQL, SQL Server, etc.)
+- **SQL databases** (PostgreSQL, MySQL, SQL Server, etc.), read-only. Always connect with a database user that only has `SELECT` permission
 - **Document retrieval** (PDF, text, embeddings)
 - **External APIs**
 - **Internal microservices**

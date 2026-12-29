@@ -31,6 +31,8 @@ class DatabaseManager(DatabaseProvider):
     #: Override per service with IAT_DB_POOL_SIZE / IAT_DB_MAX_OVERFLOW.
     DEFAULT_POOL_SIZE = 3
     DEFAULT_MAX_OVERFLOW = 5
+    #: execute_query accepts read_only (see _begin_read_only).
+    SUPPORTS_READ_ONLY = True
 
     @inject
     def __init__(self,
@@ -365,11 +367,33 @@ class DatabaseManager(DatabaseProvider):
 
     # -- execution methods ----
 
-    def execute_query(self, query: str, commit: bool = False, params: dict | None = None) -> list[dict] | dict:
+    def _begin_read_only(self, session) -> None:
+        """
+        Makes the engine refuse writes until the transaction ends. PostgreSQL and
+        MySQL only: Redshift, SQLite and the rest have no per-transaction
+        equivalent, and depend on the SQL check and the database user's permissions.
+        """
+        if self._is_postgres():
+            session.execute(text("SET TRANSACTION READ ONLY"))
+        elif self._is_mysql():
+            # Not SET TRANSACTION: with no table read it would stay pending and
+            # make the connection's next transaction, someone else's, read-only.
+            session.execute(text("START TRANSACTION READ ONLY"))
+
+    def execute_query(self,
+                      query: str,
+                      commit: bool = False,
+                      params: dict | None = None,
+                      read_only: bool = False) -> list[dict] | dict:
         """
         Implementation for Direct SQLAlchemy connection.
+
+        With read_only, the caller must end the transaction (remove_session or
+        rollback) before writing on the same session.
         """
         session = self.get_session()
+        if read_only:
+            self._begin_read_only(session)
         if self._is_postgres() and self.schema:
             session.execute(text(f"SET search_path TO {self.schema}"))
         elif self._is_redshift():
