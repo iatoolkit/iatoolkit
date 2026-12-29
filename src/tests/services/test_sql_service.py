@@ -307,7 +307,7 @@ class TestSqlService:
             )
 
         assert exc_info.value.error_type == IAToolkitException.ErrorType.INVALID_SQL
-        assert "Blocked SQL keyword detected: UPDATE." in str(exc_info.value)
+        assert "Blocked SQL keyword detected: SET." in str(exc_info.value)
         mock_provider.execute_query.assert_not_called()
 
     @patch('iatoolkit.services.sql_service.DatabaseManager')
@@ -448,6 +448,19 @@ class TestSqlService:
             )
 
         assert exc_info.value.error_type == IAToolkitException.ErrorType.DATABASE_ERROR
+
+    @patch('iatoolkit.services.sql_service.DatabaseManager')
+    def test_exec_sql_asks_for_a_read_only_transaction_when_supported(self, MockDatabaseManager):
+        mock_provider = MockDatabaseManager.return_value
+        mock_provider.SUPPORTS_READ_ONLY = True
+        mock_provider.get_dialect.return_value = "postgresql"
+        mock_provider.execute_query.return_value = [{'id': 1}]
+        self.service.register_database(COMPANY_SHORT_NAME, DB_NAME_SUCCESS, {'DATABASE_URI': DUMMY_URI})
+
+        self.service.exec_sql(company_short_name=COMPANY_SHORT_NAME, database_key=DB_NAME_SUCCESS,
+                              query="SELECT 1 AS id")
+
+        mock_provider.execute_query.assert_called_once_with(query="SELECT 1 AS id", commit=False, read_only=True)
 
     def test_exec_sql_falls_back_to_rollback_when_provider_has_no_remove_session(self):
         mock_provider = MagicMock(spec=DatabaseProvider)

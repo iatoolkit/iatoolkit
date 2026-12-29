@@ -7,6 +7,7 @@ from iatoolkit.common.interfaces.database_provider import DatabaseProvider
 from iatoolkit.repositories.database_manager import DatabaseManager
 from iatoolkit.services.i18n_service import I18nService
 from iatoolkit.common.exceptions import IAToolkitException
+from iatoolkit.common.sql_guard import SqlNotReadOnly, assert_read_only
 from iatoolkit.common.util import Utility
 from injector import inject, singleton
 from sqlalchemy import exc as sa_exc
@@ -30,23 +31,8 @@ class SqlService:
     #: or an explicit introspection from the admin, refreshes it at once.
     STRUCTURE_CACHE_SECONDS = 900
     STRUCTURE_CACHE_PREFIX = "sql_structure"
-    _ALLOWED_QUERY_PREFIXES = ("SELECT", "WITH")
-    # Keywords that can turn a single SELECT/WITH statement into a write. USE is
-    # not one: a bare `USE db` is already stopped by the SELECT/WITH prefix and the
-    # single-statement check, and inside a SELECT the word can only be a column or
-    # alias (or MySQL's `USE INDEX` hint), so blocking it only rejected valid reads.
-    _BLOCKED_SQL_PATTERN = re.compile(
-        r"\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|MERGE|CALL|COPY|GRANT|REVOKE|"
-        r"BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|VACUUM|ANALYZE|CLUSTER|REFRESH|"
-        r"EXEC(?:UTE)?|DO|SET|RESET|PRAGMA|ATTACH|DETACH|REINDEX|LOCK|UNLOCK|INTO)\b",
-        re.IGNORECASE,
-    )
+    # Only to redact the log of a rejected query; the check itself is in sql_guard.
     _SINGLE_QUOTED_LITERAL_RE = re.compile(r"'(?:''|[^'])*'")
-    _DOUBLE_QUOTED_LITERAL_RE = re.compile(r'"(?:""|[^"])*"')
-    _BACKTICK_LITERAL_RE = re.compile(r"`[^`]*`")
-    _BRACKET_LITERAL_RE = re.compile(r"\[[^\]]*\]")
-    _BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-    _LINE_COMMENT_RE = re.compile(r"--[^\r\n]*")
     _NUMERIC_LITERAL_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\b")
     # The database rejected the SQL itself: syntax, an unknown table or column, an
     # unsupported construct (ProgrammingError), or a value it cannot use, such as
@@ -228,66 +214,14 @@ class SqlService:
                 f"Database '{db_name}' is not registered for this company."
             )
 
-    @classmethod
-    def _sanitize_sql_for_validation(cls, query: str) -> str:
-        sanitized = str(query or "")
-        for pattern in (
-            cls._SINGLE_QUOTED_LITERAL_RE,
-            cls._DOUBLE_QUOTED_LITERAL_RE,
-            cls._BACKTICK_LITERAL_RE,
-            cls._BRACKET_LITERAL_RE,
-        ):
-            sanitized = pattern.sub(" ", sanitized)
-        sanitized = cls._BLOCK_COMMENT_RE.sub("", sanitized)
-        sanitized = cls._LINE_COMMENT_RE.sub("", sanitized)
-        return re.sub(r"\s+", " ", sanitized).strip()
-
-    def _assert_read_only_query(self, query: str) -> str:
+    def _assert_read_only_query(self, query: str, dialect: str | None = None,
+                                *, has_params: bool = False) -> str:
+        """The query, stripped, if it only reads. Without a dialect it must be safe on every engine."""
         normalized_query = str(query or "").strip()
-        if not normalized_query:
-            raise IAToolkitException(
-                IAToolkitException.ErrorType.INVALID_SQL,
-                "SQL query is required.",
-            )
-
-        sanitized = self._sanitize_sql_for_validation(normalized_query)
-        if not sanitized:
-            raise IAToolkitException(
-                IAToolkitException.ErrorType.INVALID_SQL,
-                "SQL query is required.",
-            )
-        sanitized_without_trailing_semicolon = re.sub(r";+\s*$", "", sanitized).strip()
-        if not sanitized_without_trailing_semicolon:
-            raise IAToolkitException(
-                IAToolkitException.ErrorType.INVALID_SQL,
-                "SQL query is required.",
-            )
-        if ";" in sanitized_without_trailing_semicolon:
-            raise IAToolkitException(
-                IAToolkitException.ErrorType.INVALID_SQL,
-                "Only a single read-only SQL statement is allowed.",
-            )
-
-        upper_sanitized = sanitized_without_trailing_semicolon.upper()
-        blocked_match = self._BLOCKED_SQL_PATTERN.search(upper_sanitized)
-        if blocked_match:
-            blocked_keyword = blocked_match.group(0).upper()
-            raise IAToolkitException(
-                IAToolkitException.ErrorType.INVALID_SQL,
-                f"Blocked SQL keyword detected: {blocked_keyword}.",
-            )
-
-        if not upper_sanitized.startswith(self._ALLOWED_QUERY_PREFIXES):
-            raise IAToolkitException(
-                IAToolkitException.ErrorType.INVALID_SQL,
-                "Only read-only SELECT statements are allowed.",
-            )
-        if upper_sanitized.startswith("WITH") and not re.search(r"\bSELECT\b", upper_sanitized):
-            raise IAToolkitException(
-                IAToolkitException.ErrorType.INVALID_SQL,
-                "WITH queries must resolve to a read-only SELECT statement.",
-            )
-
+        try:
+            assert_read_only(normalized_query, dialect, has_params=has_params)
+        except SqlNotReadOnly as e:
+            raise IAToolkitException(IAToolkitException.ErrorType.INVALID_SQL, str(e)) from None
         return normalized_query
 
     #: Longest SQL text written to the log when a query is rejected.
@@ -365,7 +299,8 @@ class SqlService:
         try:
             # 1. Get the abstract provider (could be Direct or Bridge)
             provider = self.get_database_provider(company_short_name, database_name)
-            safe_query = self._assert_read_only_query(query)
+            safe_query = self._assert_read_only_query(
+                query, self.get_database_dialect(company_short_name, database_name), has_params=bool(params))
 
             # 2. Delegate execution
             # The provider returns a clean List[Dict] or Dict result
@@ -375,6 +310,10 @@ class SqlService:
             }
             if params is not None:
                 execute_kwargs["params"] = params
+            # Second barrier: the engine itself refuses to write. The bridge
+            # applies its own on the customer's side.
+            if getattr(provider, "SUPPORTS_READ_ONLY", False) is True:
+                execute_kwargs["read_only"] = True
             cleanup_required = True
             result_data = provider.execute_query(**execute_kwargs)
             self._enforce_result_row_limit(result_data)

@@ -204,6 +204,26 @@ class TestDatabaseManager:
         assert executed_sql[1] == "SET LOCAL statement_timeout = 15000"
         assert executed_sql[2] == "SELECT 1 AS id"
 
+    @pytest.mark.parametrize("url,first_statement", [
+        ("postgresql://user:pass@example.com:5432/app", "SET TRANSACTION READ ONLY"),
+        ("mysql+pymysql://user:pass@example.com:3306/app", "START TRANSACTION READ ONLY"),
+    ])
+    def test_execute_query_read_only_opens_a_read_only_transaction(self, url, first_statement):
+        with patch("iatoolkit.repositories.database_manager.event.listen"):
+            manager = DatabaseManager(url)
+        mock_session = self.mock_scoped_session
+        mock_session.execute.return_value.returns_rows = False
+
+        manager.execute_query(query="SELECT 1 AS id", read_only=True)
+        executed_sql = [str(call.args[0]) for call in mock_session.execute.call_args_list]
+        assert executed_sql[0] == first_statement
+        assert executed_sql[-1] == "SELECT 1 AS id"
+
+        mock_session.execute.reset_mock()
+        manager.execute_query(query="SELECT 1 AS id")
+        executed_sql = [str(call.args[0]) for call in mock_session.execute.call_args_list]
+        assert first_statement not in executed_sql
+
     def test_execute_query_with_commit(self):
         """
         GIVEN commit=True
