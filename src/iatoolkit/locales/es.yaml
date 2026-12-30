@@ -1525,6 +1525,15 @@ ui:
     status_succeeded: "Exitosa"
     status_failed: "Fallida"
     status_skipped: "Omitida"
+    status_canceled: "Cancelada"
+    cancel_run: "Cancelar ejecución"
+    stop_run: "Detener ejecución"
+    stop_title: "¿Detener ejecución?"
+    stop_message: "El proceso se corta de inmediato y no se reintenta. Lo que ya guardó o envió no se deshace, y el trabajo puede quedar a medias."
+    run_canceled: "Ejecución cancelada."
+    conflict_run_started: "La ejecución ya había empezado. Si quieres detenerla, usa Detener ejecución."
+    conflict_run_finished: "La ejecución ya había terminado."
+    conflict_stop_failed: "No se pudo detener la ejecución. Vuelve a intentarlo."
 
   pipelines:
     source_root_label: "Raiz (prefijo)"

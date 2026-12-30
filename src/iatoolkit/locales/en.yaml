@@ -1510,6 +1510,15 @@ ui:
     status_succeeded: "Succeeded"
     status_failed: "Failed"
     status_skipped: "Skipped"
+    status_canceled: "Canceled"
+    cancel_run: "Cancel run"
+    stop_run: "Stop run"
+    stop_title: "Stop run?"
+    stop_message: "The process is cut off at once and is not retried. What it already saved or sent is not undone, and the work may be left half done."
+    run_canceled: "Run canceled."
+    conflict_run_started: "The run had already started. To stop it, use Stop run."
+    conflict_run_finished: "The run had already finished."
+    conflict_stop_failed: "The run could not be stopped. Try again."
 
   pipelines:
     source_root_label: "Root (prefix)"
