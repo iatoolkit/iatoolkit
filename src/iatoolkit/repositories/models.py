@@ -168,13 +168,18 @@ class ServiceModel(str, enum.Enum):
 
     Lives in the core rather than in enterprise or the website because all
     three read it, and a rule restated in three repositories drifts. The two
-    questions are properties here on purpose: adding a fourth member forces
-    whoever adds it to answer both, instead of silently defaulting to "no"
+    questions are properties here on purpose: adding a member forces
+    whoever adds it to answer them, instead of silently defaulting to "no"
     wherever someone wrote a string comparison.
     """
 
-    #: The operator's own companies and demos. Neither billed nor supported.
+    #: The operator's own companies. Neither billed nor supported.
     internal = "internal"
+
+    #: A prospect trying the platform. Never billed and without support, but its
+    #: consumption is measured, so a spend limit works, and its access ends on a
+    #: date (``Company.access_expires_at``).
+    demo = "demo"
 
     #: A customer on this platform: billed here, support opened from its own
     #: admin console because the case lands in a database the operator reads.
@@ -212,6 +217,15 @@ class ServiceModel(str, enum.Enum):
         return self in {ServiceModel.hosted, ServiceModel.self_hosted}
 
     @property
+    def is_metered(self) -> bool:
+        """Whether the daily close measures this company's consumption here.
+
+        Wider than ``is_billable``: a demo pays nothing, and it still needs its
+        consumption measured for the spend limit to stop it.
+        """
+        return self.is_billable or self is ServiceModel.demo
+
+    @property
     def offers_support(self) -> bool:
         """Whether this company's admins can open support cases here.
 
@@ -236,7 +250,8 @@ class Company(Base):
     # that one answers which class to boot, this one whether IAToolkit bills
     # this company and whether its admins can open support cases here.
     #
-    #   internal     — neither billed nor supported (the operator's own, demos)
+    #   internal     — neither billed nor supported (the operator's own)
+    #   demo         — a prospect: not billed, measured, and its access ends
     #   hosted       — billed here, support opened from its own console
     #   self_hosted  — billed here, but the deployment lives in the customer's
     #                  cloud, so a case filed there would land in a database

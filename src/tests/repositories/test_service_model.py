@@ -6,26 +6,29 @@ from iatoolkit.repositories.models import ServiceModel
 
 
 class TestServiceModelQuestions:
-    """The two questions live with the values so a new member cannot skip them."""
+    """The questions live with the values so a new member cannot skip them."""
 
     @pytest.mark.parametrize(
-        "member,billable,support",
+        "member,billable,support,metered",
         [
-            (ServiceModel.internal, False, False),
-            (ServiceModel.hosted, True, True),
+            (ServiceModel.internal, False, False, False),
+            (ServiceModel.hosted, True, True, True),
             # Billed on the operator's platform, but their deployment is
             # elsewhere: a case filed there lands in their own database.
-            (ServiceModel.self_hosted, True, False),
+            (ServiceModel.self_hosted, True, False, True),
+            # Pays nothing, but its spend limit needs the consumption measured.
+            (ServiceModel.demo, False, False, True),
         ],
     )
-    def test_each_member_answers_both(self, member, billable, support):
+    def test_each_member_answers_all(self, member, billable, support, metered):
         assert member.is_billable is billable
         assert member.offers_support is support
+        assert member.is_metered is metered
 
     def test_every_member_is_covered_by_this_test(self):
         # Adding a member without extending the table above fails here rather
         # than silently defaulting to "no" wherever someone reads it.
-        assert {m.value for m in ServiceModel} == {"internal", "hosted", "self_hosted"}
+        assert {m.value for m in ServiceModel} == {"internal", "demo", "hosted", "self_hosted"}
 
 
 class TestParsing:

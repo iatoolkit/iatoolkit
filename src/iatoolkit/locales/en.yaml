@@ -3043,6 +3043,7 @@ errors:
     sso_email_missing: "Your organization did not share your e-mail address, so you cannot sign in this way. Contact your administrator."
     sso_email_not_trusted: "Your organization's e-mail address could not be verified for this company. Contact your administrator."
     sso_account_conflict: "This account is already linked to another user at your organization. Contact your administrator."
+    demo_expired: "The demo of this workspace has ended. Contact whoever gave you access to continue."
     password_login_disabled: "This company signs in through its organization account. Use the button above."
     google_login_disabled: "This company does not allow signing in with Google."
     google_email_not_verified: "Google did not confirm your email address. Verify your Google account and try again."

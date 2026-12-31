@@ -7,6 +7,7 @@ from iatoolkit.infra.llm_proxy import LLMProxy
 from iatoolkit.repositories.models import Company, LLMQuery
 from iatoolkit.repositories.llm_query_repo import LLMQueryRepo
 from sqlalchemy.exc import SQLAlchemyError, OperationalError
+from iatoolkit.common.company_access import access_expired
 from iatoolkit.common.util import Utility
 from iatoolkit.common.model_registry import ModelRegistry
 from injector import inject
@@ -306,6 +307,13 @@ class llmClient:
         object already in hand and never queries. It also fails open on purpose:
         a problem reading the flag must never take a customer's operation down.
         """
+        # Also here, not only at sign-in: scheduled work runs without anybody signed in.
+        if access_expired(company):
+            raise IAToolkitException(
+                IAToolkitException.ErrorType.INVALID_STATE,
+                "The demo of this company has ended.",
+            )
+
         try:
             parameters = getattr(company, "parameters", None) or {}
             guard = parameters.get("runtime_guard") or {}
