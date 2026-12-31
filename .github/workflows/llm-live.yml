@@ -1,9 +1,12 @@
 name: LLM adapters against the real APIs
 
-# Asks each provider a few made-up questions with the real keys. By hand: before a
-# release, or when a provider announces a change. It costs cents.
+# Asks each provider a few made-up questions with the real keys. On every change that
+# reaches master, because a release of this package requires it green; by hand, when a
+# provider announces a change. It costs cents.
 # Never on pull_request: this repository is public and the job holds the keys.
 on:
+  push:
+    branches: [ master ]
   workflow_dispatch:
     inputs:
       mode:
@@ -24,7 +27,15 @@ concurrency:
 
 jobs:
   ask:
+    # Not on the version commit of a release, which required them on the commit before.
+    # Same two conditions as in ci.yml.
+    if: >-
+      ${{ !(github.event_name == 'push'
+            && github.actor == 'iatoolkit-release[bot]'
+            && contains(github.event.head_commit.message, 'Release-Run: ')) }}
     runs-on: ubuntu-latest
+    # Holds the keys, and only runs from master (Settings → Environments → llm-live).
+    environment: llm-live
     timeout-minutes: 15
 
     steps:
@@ -44,7 +55,7 @@ jobs:
       # Logs are public: no captured output and no traceback, only the scrubbed message.
       - name: Ask the providers
         env:
-          LLM_RESPONSES: ${{ inputs.mode }}
+          LLM_RESPONSES: ${{ inputs.mode || 'live' }}  # a push has no inputs
           ONLY: ${{ inputs.only }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

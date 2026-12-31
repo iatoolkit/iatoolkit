@@ -687,8 +687,9 @@ Tests are organized to mirror the source code structure.
 - Located in `tests/services/`, `tests/repositories/`, etc.
 - Use `pytest` fixtures for setup
 - LLM adapters are also tested against recorded answers of the real providers
-  (`src/tests/infra/llm_providers/test_real_responses.py`). Before a release, run the
-  `llm-live.yml` workflow to ask the real APIs the same questions.
+  (`src/tests/infra/llm_providers/test_real_responses.py`). The `llm-live.yml`
+  workflow asks the real APIs the same questions on every push to `master`, and can be
+  run by hand. It only runs from `master`; from a branch, use your own keys as that file explains.
 - Mock external dependencies using `unittest.mock`
 
 **Integration Tests**: Test interactions between multiple components
