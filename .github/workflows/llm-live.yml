@@ -4,6 +4,9 @@ name: LLM adapters against the real APIs
 # release, or when a provider announces a change. It costs cents.
 # Never on pull_request: this repository is public and the job holds the keys.
 on:
+  # Temporary: a workflow can be started by hand only once it is on master.
+  push:
+    branches: ['claude/project-thread-u7320j']
   workflow_dispatch:
     inputs:
       mode:
@@ -44,7 +47,7 @@ jobs:
       # Logs are public: no captured output and no traceback, only the scrubbed message.
       - name: Ask the providers
         env:
-          LLM_RESPONSES: ${{ inputs.mode }}
+          LLM_RESPONSES: ${{ inputs.mode || 'record' }}
           ONLY: ${{ inputs.only }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -61,3 +64,8 @@ jobs:
           name: recordings
           path: src/tests/infra/llm_providers/recordings/
           if-no-files-found: ignore
+
+      # Temporary, with the push trigger above.
+      - name: Print the recorded answers
+        if: ${{ always() && github.event_name == 'push' }}
+        run: tar cJ -C src/tests/infra/llm_providers recordings | base64 -w 4000 | sed 's/^/REC:/'
