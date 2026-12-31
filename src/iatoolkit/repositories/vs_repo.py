@@ -56,6 +56,7 @@ class VSRepo:
                  db_manager: DatabaseManager,
                  embedding_service: EmbeddingService,
                  storage_service: StorageService,):
+        self.db_manager = db_manager
         self.session = db_manager.get_session()
         self.embedding_service = embedding_service
         self.storage_service = storage_service
@@ -319,7 +320,10 @@ class VSRepo:
             raise IAToolkitException(IAToolkitException.ErrorType.VECTOR_STORE_ERROR,
                                f"Error en la consulta: {str(e)}")
         finally:
-            self.session.close()
+            # Not session.close(): the session is shared with the caller, and closing
+            # it detaches everything loaded. A task whose agent searched documents
+            # lost its final status that way, because its last commit wrote nothing.
+            self.db_manager.release_idle_transaction()
 
     def _hybrid_sql(self, sql_query_parts: list[str], distance_expression: str) -> str:
         """
