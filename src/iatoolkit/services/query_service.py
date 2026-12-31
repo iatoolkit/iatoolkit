@@ -1051,7 +1051,7 @@ class QueryService:
         summary = str((conversation.meta or {}).get("compaction_summary") or "").strip()
         limit = self.REHYDRATE_MAX_MESSAGES_WITH_SUMMARY if summary else self.REHYDRATE_MAX_MESSAGES
         turns = [
-            {"role": message.role, "content": message.content}
+            {"role": message.role, "content": self.conversation_service.text_of(message)}
             for message in self.conversation_service.recent_turns(conversation, limit)
             # A question the person stopped got no answer: it is not part of the conversation.
             if not (message.meta or {}).get("stopped")
@@ -1566,17 +1566,24 @@ class QueryService:
                   event_sink: ChatEventSink | None = None,
                   conversation_id: str | None = None,
                   create_conversation: bool = False,
+                  instruction: str | None = None,
                   ) -> dict:
         """One turn. With `conversation_id` (or `create_conversation`) the turn
         belongs to a conversation (BL-001): it uses that conversation's history
         and is recorded in it, answered, failed or stopped. Without them it is
-        the person's single history, as always."""
+        the person's single history, as always.
+
+        `instruction` is what the person asks of an agent for this run only: it
+        travels with `prompt_name`, beside the agent's own prompt."""
+        instruction = str(instruction or "").strip() if prompt_name else ""
+        extra = {"instruction": instruction} if instruction else {}
+        if event_sink is not None:
+            extra["event_sink"] = event_sink
         if not (conversation_id or create_conversation):
             return self._llm_query_turn(
                 company_short_name, user_identifier, model=model, llm_request_options=llm_request_options,
                 prompt_name=prompt_name, question=question, client_data=client_data, task_id=task_id,
-                ignore_history=ignore_history, files=files, input_files=input_files,
-                **({"event_sink": event_sink} if event_sink is not None else {}))
+                ignore_history=ignore_history, files=files, input_files=input_files, **extra)
 
         if not prompt_name and not question:
             return {"error": True, "error_message": self.i18n_service.t('services.start_query')}
@@ -1601,9 +1608,40 @@ class QueryService:
             company_short_name, user_identifier, model=model, llm_request_options=llm_request_options,
             prompt_name=prompt_name, question=question, client_data=client_data, task_id=task_id,
             ignore_history=False, files=files, input_files=input_files, conversation=conversation,
-            **({"event_sink": event_sink} if event_sink is not None else {}))
-        return self._record_conversation_turn(conversation, user_identifier, question, prompt_name, files,
-                                              response)
+            **extra)
+        return self._record_conversation_turn(
+            conversation, user_identifier, instruction or question, prompt_name, files, response,
+            prompt_params=self._declared_prompt_params(company_short_name, prompt_name, client_data))
+
+    def _declared_prompt_params(self, company_short_name: str, prompt_name: str | None,
+                                client_data: dict | None) -> dict:
+        """The values the person gave to the agent's own fields, to show them
+        when the conversation is opened again. Nothing else of client_data."""
+        if not prompt_name or not isinstance(client_data, dict):
+            return {}
+        try:
+            company = self.profile_repo.get_company_by_short_name(company_short_name)
+            prompt = self.context_builder.prompt_service.get_prompt_definition(company, prompt_name)
+            keys = [str(field.get("data_key") or "") for field in (prompt.custom_fields or [])
+                    if isinstance(field, dict)]
+        except Exception as e:
+            logging.warning(f"Could not read the fields of agent {prompt_name}: {e}")
+            return {}
+        return {key: str(client_data[key]) for key in keys
+                if key and isinstance(client_data.get(key), (str, int, float)) and str(client_data[key]).strip()}
+
+    @staticmethod
+    def _add_instruction(user_turn_prompt: str, effective_question: str, instruction: str) -> tuple[str, str]:
+        """The person's instruction for this run, in the agent's turn and in the
+        question that is routed and logged."""
+        user_turn_prompt = f"{user_turn_prompt}\n\n### Indicación del usuario para esta ejecución:\n{instruction}"
+        try:
+            logged = json.loads(effective_question)
+        except (TypeError, ValueError):
+            logged = None
+        if isinstance(logged, dict):
+            effective_question = json.dumps({**logged, "instruction": instruction}, default=str)
+        return user_turn_prompt, effective_question
 
     def _history_turn_prompt(self, user_turn_prompt: str, attachment_plan: dict | None) -> str:
         """The turn as the history keeps it: the prompt plus the text of its native attachments.
@@ -1627,7 +1665,8 @@ class QueryService:
         return f"{user_turn_prompt}\n{attachments_context}"
 
     def _record_conversation_turn(self, conversation, user_identifier: str, question: str,
-                                  prompt_name: str | None, files: list | None, response: dict) -> dict:
+                                  prompt_name: str | None, files: list | None, response: dict,
+                                  prompt_params: dict | None = None) -> dict:
         """The turn, kept in its conversation: answered, failed or stopped."""
         response = response if isinstance(response, dict) else {}
         question_text = str(question or "") or str(prompt_name or "")
@@ -1636,7 +1675,7 @@ class QueryService:
             for item in (files or []) if isinstance(item, dict)
         ] or None
         common = {"question": question_text, "user_identifier": user_identifier, "prompt_name": prompt_name,
-                  "attachments": attachments}
+                  "attachments": attachments, "prompt_params": prompt_params}
         try:
             if response.get("cancelled"):
                 user_message = self.conversation_service.append_cancelled_turn(conversation, **common)
@@ -1676,6 +1715,7 @@ class QueryService:
                         input_files: list | None = None,
                         event_sink: ChatEventSink | None = None,
                         conversation=None,
+                        instruction: str | None = None,
                         ) -> dict:
         try:
             stage_started_at = time.time()
@@ -1840,6 +1880,9 @@ class QueryService:
                 prompt_name=None if is_agent_session_execution else prompt_name,
                 question=question
             )
+            if instruction and not is_agent_session_execution:
+                user_turn_prompt, effective_question = self._add_instruction(
+                    user_turn_prompt, effective_question, instruction)
             log_stage("build_user_turn_prompt")
 
             if prompt_output_contract.get("schema") and (

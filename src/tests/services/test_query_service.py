@@ -1,3 +1,4 @@
+import json
 # Copyright (c) 2024 Fernando Libedinsky
 # Product: IAToolkit
 
@@ -552,6 +553,31 @@ class TestQueryService:
             "prompt_inputs": {"customer_id": "c-1"},
             "input_files": input_files,
         }
+
+    def test_llm_query_gives_the_agent_the_instruction_of_the_person(self):
+        logged = json.dumps({"prompt": "sales_prompt", "data": {}})
+        self.mock_context_builder.build_user_turn_prompt.return_value = ("Agent prompt", logged, [])
+
+        def populate_side_effect(handle, prompt, ignore):
+            handle.request_params = {'context_history': [{'role': 'user', 'content': 'ctx'}]}
+            return False
+
+        self.mock_history_manager.populate_request_params.side_effect = populate_side_effect
+        self.mock_context_builder.get_prompt_output_contract.return_value = {"prompt_name": "sales_prompt"}
+        self.mock_llm_client.invoke.return_value = {'valid_response': True, 'answer': 'Hello'}
+
+        self.service.llm_query(
+            company_short_name=MOCK_COMPANY_SHORT_NAME,
+            user_identifier=MOCK_LOCAL_USER_ID,
+            model='gpt-test',
+            prompt_name="sales_prompt",
+            instruction="Solo Santiago",
+        )
+
+        sent = self.mock_llm_client.invoke.call_args.kwargs
+        assert sent["context"].startswith("Agent prompt")
+        assert "### Indicación del usuario para esta ejecución:\nSolo Santiago" in sent["context"]
+        assert json.loads(sent["question"]) == {"prompt": "sales_prompt", "data": {}, "instruction": "Solo Santiago"}
 
     def test_llm_query_chat_execution_trace_has_no_prompt_fields(self):
         self.mock_context_builder.build_user_turn_prompt.return_value = ("User prompt", "Hi", [])

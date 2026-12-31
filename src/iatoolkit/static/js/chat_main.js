@@ -99,6 +99,7 @@ $(document).ready(function () {
 
     // Handles Enter key press to send a message
     const questionTextarea = $('#question');
+    questionTextarea.data('placeholder', questionTextarea.attr('placeholder'));
     questionTextarea.on('keypress', function (event) {
         if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
@@ -109,10 +110,6 @@ $(document).ready(function () {
     // Handles auto-resizing and enables the send button on input
     questionTextarea.on('input', function () {
         autoResizeTextarea(this);
-        // If the user types, it overrides any prompt selection
-        if (selectedPrompt) {
-            resetPromptSelection();
-        }
         updateSendButtonState();
     });
 
@@ -136,25 +133,17 @@ const handleChatMessage = async function () {
 
     try {
         const question = $('#question').val().trim();
-        const promptName = selectedPrompt ? selectedPrompt.prompt : null;
-
-        let displayMessage = question;
-        let isEditable = true;
+        const agent = selectedPrompt;
+        const displayMessage = agent ? (agent.description || agent.prompt) : question;
         const clientData = {};
 
-        if (selectedPrompt) {
-            displayMessage = selectedPrompt.description;
-            isEditable = false;
-
-            (selectedPrompt.custom_fields || []).forEach(field => {
-                const value = $('#' + field.data_key + '-id').val().trim();
+        if (agent) {
+            (agent.custom_fields || []).forEach(field => {
+                const value = agentFieldValue(field);
                 if (value) {
                     clientData[field.data_key] = value;
                 }
             });
-
-            const paramsString = Object.values(clientData).join(', ');
-            if (paramsString) { displayMessage += `: ${paramsString}`; }
         }
 
         if (!displayMessage) {
@@ -163,7 +152,16 @@ const handleChatMessage = async function () {
 
         const files = window.filePond.getFiles();
 
-        displayUserMessage(displayMessage, isEditable, question, files);
+        if (agent) {
+            displayAgentRun({
+                name: displayMessage,
+                params: agentRunParams(agent.custom_fields, clientData),
+                instruction: question,
+                files: files,
+            });
+        } else {
+            displayUserMessage(question, true, question, files);
+        }
         // A live turn shows its activity ("Pensando…" and the seconds) from the
         // moment the question leaves, not after the first event: no spinner
         // first and activity after. The spinner stays for a turn that cannot
@@ -187,12 +185,13 @@ const handleChatMessage = async function () {
         // The conversation this turn belongs to (BL-001): created before its
         // first turn, so a turn that is stopped or fails is kept in it too.
         const conversationId = window.IATConversations
-            ? await window.IATConversations.ensureConversation(question || displayMessage)
+            ? await window.IATConversations.ensureConversation(displayMessage)
             : null;
 
         const data = {
-            question: question,
-            prompt_name: promptName,
+            question: agent ? '' : question,
+            prompt_name: agent ? agent.prompt : null,
+            instruction: agent ? question : '',
             client_data: clientData,
             files: filesBase64.map(f => ({ filename: f.name, content: f.base64 })),
             user_identifier: window.user_identifier,
@@ -474,17 +473,19 @@ function resetAllInputs() {
 }
 
 /**
- * Enables or disables the send button based on whether there's content
- * in the textarea or a prompt has been selected.
+ * Enables or disables the send button: a question needs text, and an agent its
+ * required fields. The agent's own button follows, and says what is missing.
  */
 function updateSendButtonState() {
-    const question = $('#question').val().trim();
-    const isPromptSelected = selectedPrompt !== null;
+    const missing = missingAgentFields();
+    const ready = selectedPrompt ? missing.length === 0 : !!$('#question').val().trim();
+    $('#send-button').toggleClass('disabled', !ready);
 
-    if (isPromptSelected || question) {
-        $('#send-button').removeClass('disabled');
-    } else {
-        $('#send-button').addClass('disabled');
+    if (selectedPrompt) {
+        $('#run-agent-button').prop('disabled', !ready || isRequestInProgress);
+        $('#run-agent-hint').toggleClass('is-missing', missing.length > 0).text(missing.length
+            ? t_js('agent_missing_fields').replace('{fields}', missing.map(field => field.label || field.data_key).join(', '))
+            : t_js('agent_run_hint'));
     }
 }
 
@@ -589,6 +590,26 @@ const callToolkit = async function(apiPath, data, method, timeoutMs = 500000) {
 };
 
 
+/** Previews of the files of a message: images as thumbnails, the rest by name. */
+function messageAttachments(files) {
+    const container = $('<div>').addClass('mt-2 d-flex flex-wrap gap-2');
+    files.forEach(fileItem => {
+        const file = fileItem.file;
+        if (file.type && file.type.startsWith('image/')) {
+            const imgUrl = URL.createObjectURL(file);
+            container.append($('<img>')
+                .attr('src', imgUrl)
+                .addClass('rounded border')
+                .css({ 'max-height': '80px', 'max-width': '120px', 'object-fit': 'cover', 'cursor': 'pointer' })
+                .on('click', () => window.open(imgUrl, '_blank'))); // Click para ver en grande
+        } else {
+            container.append($('<span>').addClass('badge bg-light text-dark border p-2 text-wrap')
+                .append($('<i>').addClass('bi bi-file-earmark-text me-1'), document.createTextNode(` ${file.name}`)));
+        }
+    });
+    return container;
+}
+
 /**
  * Displays the user's message in the chat container.
  * @param {string} message - The full message string to display.
@@ -604,41 +625,14 @@ const displayUserMessage = function(message, isEditable, originalQuestion, files
 
     userMessage.append(messageText);
 
-    // Renderizar previsualizaciones de archivos si existen
     if (files && files.length > 0) {
-        const attachmentsContainer = $('<div>').addClass('mt-2 d-flex flex-wrap gap-2 ms-3');
-
-        files.forEach(fileItem => {
-            const file = fileItem.file;
-
-            if (file.type && file.type.startsWith('image/')) {
-                // Previsualización de imagen usando URL temporal
-                const imgUrl = URL.createObjectURL(file);
-                const img = $('<img>')
-                    .attr('src', imgUrl)
-                    .addClass('rounded border')
-                    .css({
-                        'max-height': '80px',
-                        'max-width': '120px',
-                        'object-fit': 'cover',
-                        'cursor': 'pointer'
-                    })
-                    .on('click', () => window.open(imgUrl, '_blank')); // Click para ver en grande
-                attachmentsContainer.append(img);
-            } else {
-                // Icono genérico para documentos
-                const badge = $('<span>')
-                    .addClass('badge bg-light text-dark border p-2')
-                    .html(`<i class="bi bi-file-earmark-text me-1"></i> ${file.name}`);
-                attachmentsContainer.append(badge);
-            }
-        });
-
-        userMessage.append(attachmentsContainer);
+        userMessage.append(messageAttachments(files).addClass('ms-3'));
     }
 
     if (isEditable) {
         const editIcon = $('<i>').addClass('p-2 bi bi-pencil-fill edit-icon edit-pencil').attr('title', 'Edit query').on('click', function () {
+            // It goes back to the chat, not to an agent chosen meanwhile.
+            if (selectedPrompt) resetPromptSelection();
             $('#question').val(originalQuestion)
             autoResizeTextarea($('#question')[0]);
             $('#send-button').removeClass('disabled');

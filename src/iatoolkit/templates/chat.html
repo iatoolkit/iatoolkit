@@ -86,51 +86,56 @@
     <!-- 1. Contenido Colapsable del Asistente de prompts -->
     <div class="collapse" id="prompt-assistant-collapse">
         <div class="card card-body mb-2">
-            <div class="row g-2">
-                {% set prompt_col_class = 'col-md-4' %}
-                <div class="{{ prompt_col_class }}">
-                    <div class="position-relative h-100">
-                        <div class="input-group dropup h-100">
-                            <button type="button" id="prompt-select-button"
-                                    class="btn prompt-select-button  border dropdown-toggle w-100 text-start"
-                                    data-bs-toggle="dropdown"
-                                    aria-expanded="false">
-                                {{ t('ui.chat.prompts_available') }} ....
-                            </button>
-                            <ul class="dropdown-menu dropdown-menu-soft w-100">
-                                {% if prompts and prompts.message %}
-                                {% for category_group in prompts.message %}
-                                    <li><h6 class="dropdown-header">{{ category_group.category_name }}</h6></li>
-                                    {% for prompt in category_group.prompts %}
-                                        <li>
-                                            <a class="dropdown-item" href="#"
-                                               data-prompt-name="{{ prompt.prompt }}"
-                                               data-prompt-description="{{ prompt.description }}"
-                                               data-custom-fields='{{ prompt.custom_fields | tojson  }}'>
-                                                {{ prompt.description }}
-                                            </a>
-                                        </li>
-                                    {% endfor %}
-                                    {% if not loop.last %}
-                                        <li><hr class="dropdown-divider"></li>
-                                    {% endif %}
-                                {% endfor %}
-                                {% endif %}
-                            </ul>
-                        </div>
-                        <button type="button"
-                                id="clear-selection-button"
-                                class="btn clear-specific-data-button position-absolute end-0 me-1" style="display: none;">
-                            <i class="bi bi-x-circle-fill"></i>
-                        </button>
+            <!-- Choosing an agent -->
+            <div id="agent-picker" class="agent-picker dropup">
+                <button type="button" id="prompt-select-button"
+                        class="btn prompt-select-button border dropdown-toggle w-100 text-start"
+                        data-bs-toggle="dropdown"
+                        aria-expanded="false">
+                    {{ t('ui.chat.choose_agent') }}
+                </button>
+                <ul class="dropdown-menu dropdown-menu-soft w-100">
+                    {% if prompts and prompts.message %}
+                    {% for category_group in prompts.message %}
+                        <li><h6 class="dropdown-header">{{ category_group.category_name }}</h6></li>
+                        {% for prompt in category_group.prompts %}
+                            <li>
+                                <a class="dropdown-item" href="#"
+                                   data-prompt-name="{{ prompt.prompt }}"
+                                   data-prompt-description="{{ prompt.description }}"
+                                   data-agent-type="{{ prompt.agent_type }}"
+                                   data-custom-fields='{{ prompt.custom_fields | tojson  }}'>
+                                    {{ prompt.description }}
+                                </a>
+                            </li>
+                        {% endfor %}
+                        {% if not loop.last %}
+                            <li><hr class="dropdown-divider"></li>
+                        {% endif %}
+                    {% endfor %}
+                    {% endif %}
+                </ul>
+            </div>
+
+            <!-- The chosen agent: its fields and the button that runs it -->
+            <div id="selected-agent" class="selected-agent" hidden>
+                <div class="selected-agent-header">
+                    <span class="agent-icon"><i class="bi bi-magic" aria-hidden="true"></i></span>
+                    <div class="agent-heading">
+                        <div class="agent-label">{{ t('ui.chat.agent') }}</div>
+                        <div id="selected-agent-name" class="agent-name"></div>
                     </div>
-                    <input type="hidden" id="prompt-select-value" name="prompt_select_value">
-                    <input type="hidden" id="prompt-select-description" name="prompt-select-description">
+                    <button type="button" id="clear-selection-button" class="btn selected-agent-clear"
+                            title="{{ t('ui.chat.remove_agent') }}" aria-label="{{ t('ui.chat.remove_agent') }}">
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </button>
                 </div>
-                <!-- Contenedor donde JavaScript inyectará los inputs dinámicos -->
-                <div id="dynamic-inputs-container" class="col-md">
-                    <!-- aca se renderizarán los customs_fields del prompt seleccionado -->
-                </div>
+                <!-- JavaScript renders the agent's fields here -->
+                <div id="dynamic-inputs-container" class="agent-fields"></div>
+                <button type="button" id="run-agent-button" class="btn run-agent-button">
+                    <i class="bi bi-play-fill" aria-hidden="true"></i>{{ t('ui.chat.run_agent') }}
+                </button>
+                <div id="run-agent-hint" class="run-agent-hint"></div>
             </div>
         </div>
     </div>

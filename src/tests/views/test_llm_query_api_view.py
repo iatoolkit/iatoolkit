@@ -43,6 +43,19 @@ class TestLLMQueryApiView:
         self.url = f'/{MOCK_COMPANY_SHORT_NAME}/api/query'
 
 
+    def test_an_instruction_travels_only_with_an_agent(self):
+        self.mock_query.llm_query.return_value = {"answer": "ok"}
+
+        self.client.post(self.url, json={"prompt_name": "informe_mora", "instruction": "  solo Santiago "})
+        assert self.mock_query.llm_query.call_args.kwargs["instruction"] == "solo Santiago"
+
+        self.client.post(self.url, json={"question": "hola", "instruction": "solo Santiago"})
+        assert "instruction" not in self.mock_query.llm_query.call_args.kwargs
+
+        # A question sent along with an agent is still not an instruction.
+        self.client.post(self.url, json={"prompt_name": "informe_mora", "question": "hola"})
+        assert "instruction" not in self.mock_query.llm_query.call_args.kwargs
+
     def test_api_query_for_user(self):
         """
         Tests a successful query for a  API user, skipping session creation.

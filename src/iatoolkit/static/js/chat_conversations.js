@@ -279,7 +279,11 @@
             const before = chat.children().length;
             if (message.role === 'user') {
                 const files = (message.attachments || []).map((a) => ({ file: { name: a.name || '', type: '' } }));
-                displayUserMessage(message.content || '', true, message.content || '', files);
+                if (message.prompt_name) {
+                    displaySavedAgentRun(message, files);
+                } else {
+                    displayUserMessage(message.content || '', true, message.content || '', files);
+                }
                 if (message.stopped) {
                     const note = $('<div>').addClass('system-message')
                         .append($('<i>').addClass('bi bi-stop-circle me-2'), $('<span>').text(t('conv_stopped', 'Detenida antes de responder.')));
