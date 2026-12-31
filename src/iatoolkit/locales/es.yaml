@@ -1529,11 +1529,13 @@ ui:
     cancel_run: "Cancelar ejecución"
     stop_run: "Detener ejecución"
     stop_title: "¿Detener ejecución?"
-    stop_message: "El proceso se corta de inmediato y no se reintenta. Lo que ya guardó o envió no se deshace, y el trabajo puede quedar a medias."
+    stop_message: "El proceso se corta y no se reintenta. Si su worker no puede cortarlo, la ejecución termina cuando el job lo revise o acabe. Lo que ya guardó o envió no se deshace, y el trabajo puede quedar a medias."
     run_canceled: "Ejecución cancelada."
     conflict_run_started: "La ejecución ya había empezado. Si quieres detenerla, usa Detener ejecución."
     conflict_run_finished: "La ejecución ya había terminado."
-    conflict_stop_failed: "No se pudo detener la ejecución. Vuelve a intentarlo."
+    status_canceling: "Deteniendo..."
+    run_stopping: "Deteniendo la ejecución. Queda cancelada cuando el proceso se corte."
+    run_only_stops_itself: "Se pidió detener la ejecución, pero su worker no puede cortarla: termina cuando el job lo revise o acabe."
 
   pipelines:
     source_root_label: "Raiz (prefijo)"

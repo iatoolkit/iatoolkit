@@ -1514,11 +1514,13 @@ ui:
     cancel_run: "Cancel run"
     stop_run: "Stop run"
     stop_title: "Stop run?"
-    stop_message: "The process is cut off at once and is not retried. What it already saved or sent is not undone, and the work may be left half done."
+    stop_message: "The process is cut off and is not retried. If its worker cannot cut it off, the run ends when the job checks for the stop or finishes. What it already saved or sent is not undone, and the work may be left half done."
     run_canceled: "Run canceled."
     conflict_run_started: "The run had already started. To stop it, use Stop run."
     conflict_run_finished: "The run had already finished."
-    conflict_stop_failed: "The run could not be stopped. Try again."
+    status_canceling: "Stopping..."
+    run_stopping: "Stopping the run. It is canceled once the process is cut off."
+    run_only_stops_itself: "The run was asked to stop, but its worker cannot cut it off: it ends when the job checks for the stop or finishes."
 
   pipelines:
     source_root_label: "Root (prefix)"
