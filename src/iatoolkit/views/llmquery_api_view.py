@@ -27,6 +27,11 @@ def build_llm_query_kwargs(data: dict) -> dict:
         "ignore_history": data.get('ignore_history', False),
         "files": data.get('files', []),
     }
+    # What the person added when running an agent from the chat. Apart from
+    # `question`, which a call that names an agent has always ignored.
+    instruction = str(data.get('instruction') or '').strip()
+    if instruction and kwargs["prompt_name"]:
+        kwargs["instruction"] = instruction
     # The conversation the turn belongs to (BL-001); create_conversation starts
     # one when there is none yet. Only when asked: a turn without them is the
     # person's single history, as before conversations.

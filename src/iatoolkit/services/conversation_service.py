@@ -208,10 +208,10 @@ class ConversationService:
 
     def append_turn(self, conversation: Conversation, *, question: str, answer_text: str,
                     llm_query_id: int | None, user_identifier: str, prompt_name: str | None = None,
-                    attachments: list | None = None) -> tuple[ConversationMessage, ConversationMessage]:
+                    attachments: list | None = None, prompt_params: dict | None = None) -> tuple[ConversationMessage, ConversationMessage]:
         """A turn that ended with an answer: the question and the answer."""
         user_message = self._user_message(question, user_identifier, prompt_name=prompt_name,
-                                          attachments=attachments)
+                                          attachments=attachments, prompt_params=prompt_params or None)
         assistant_message = ConversationMessage(
             role=ConversationMessage.ROLE_ASSISTANT,
             content=str(answer_text or ""),
@@ -224,10 +224,10 @@ class ConversationService:
     def append_failed_turn(self, conversation: Conversation, *, question: str, error_message: str,
                            user_identifier: str, prompt_name: str | None = None,
                            llm_query_id: int | None = None,
-                           attachments: list | None = None) -> tuple[ConversationMessage, ConversationMessage]:
+                           attachments: list | None = None, prompt_params: dict | None = None) -> tuple[ConversationMessage, ConversationMessage]:
         """A turn that failed: the question, and the error as an event."""
         user_message = self._user_message(question, user_identifier, prompt_name=prompt_name,
-                                          attachments=attachments)
+                                          attachments=attachments, prompt_params=prompt_params or None)
         event = ConversationMessage(
             role=ConversationMessage.ROLE_SYSTEM_EVENT,
             content=str(error_message or ""),
@@ -239,15 +239,25 @@ class ConversationService:
 
     def append_cancelled_turn(self, conversation: Conversation, *, question: str, user_identifier: str,
                               prompt_name: str | None = None,
-                              attachments: list | None = None) -> ConversationMessage:
+                              attachments: list | None = None, prompt_params: dict | None = None) -> ConversationMessage:
         """A turn the person stopped (BL-023): only the question, marked stopped."""
         user_message = self._user_message(question, user_identifier, prompt_name=prompt_name,
-                                          attachments=attachments, stopped=True)
+                                          attachments=attachments, prompt_params=prompt_params or None,
+                                          stopped=True)
         self.conversation_repo.add_messages(conversation, [user_message])
         return user_message
 
     def messages(self, conversation: Conversation) -> list[ConversationMessage]:
         return self.conversation_repo.get_messages(conversation)
+
+    @staticmethod
+    def text_of(message: ConversationMessage) -> str:
+        """The message as text for a model. The run of an agent names it: its
+        content is only the instruction the person added, when there is one."""
+        prompt_name = (message.meta or {}).get("prompt_name")
+        if prompt_name and message.content != prompt_name:
+            return f"{prompt_name}: {message.content}"
+        return message.content
 
     def recent_turns(self, conversation: Conversation, limit_messages: int) -> list[ConversationMessage]:
         """The latest messages, oldest first: what a reopened conversation is rebuilt from."""
@@ -319,6 +329,7 @@ class ConversationService:
                     item["stopped"] = True
                 if meta.get("prompt_name"):
                     item["prompt_name"] = meta["prompt_name"]
+                    item["prompt_params"] = meta.get("prompt_params") or {}
             elif message.role == ConversationMessage.ROLE_ASSISTANT:
                 query = queries.get(message.llm_query_id)
                 response = query.response if query is not None and isinstance(query.response, dict) else {}
@@ -415,7 +426,7 @@ class ConversationService:
         if conversation.title_source != Conversation.TITLE_AUTO:
             return conversation
         messages = self.messages(conversation)
-        question = next((m.content for m in messages if m.role == ConversationMessage.ROLE_USER and m.content), "")
+        question = next((self.text_of(m) for m in messages if m.role == ConversationMessage.ROLE_USER and m.content), "")
         answer = next((m.content for m in messages if m.role == ConversationMessage.ROLE_ASSISTANT and m.content), "")
         if not question or not answer:
             return conversation

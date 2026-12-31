@@ -57,6 +57,42 @@ class TestTurnInAConversation:
         assert response["assistant_message_id"] == messages[1].id
         assert response["conversation"]["title"] == conversation.title
 
+    def test_an_agent_run_keeps_its_instruction_and_its_fields(self, env):
+        prompt = SimpleNamespace(custom_fields=[{"data_key": "fecha", "label": "Fecha"}, {"data_key": "sucursal"}])
+        env.service.profile_repo = MagicMock()
+        env.service.context_builder = MagicMock()
+        env.service.context_builder.prompt_service.get_prompt_definition.return_value = prompt
+
+        response = env.service.llm_query(
+            "acme", ANA, prompt_name="informe_mora", instruction="solo Santiago", create_conversation=True,
+            client_data={"source": "chat_ui", "fecha": "2026-11-30", "sucursal": " ", "otro": "x"})
+
+        assert env.service._turn.call_args.kwargs["instruction"] == "solo Santiago"
+        conversation = env.conversations.get_for_user("acme", ANA, response["conversation_id"])
+        # The conversation is named after the agent, not after the instruction.
+        assert conversation.title == "informe mora"
+        shown = env.conversations.messages_for_display(conversation)[0]
+        assert shown["prompt_name"] == "informe_mora"
+        assert shown["content"] == "solo Santiago"
+        assert shown["prompt_params"] == {"fecha": "2026-11-30"}
+        # A model that reads the conversation knows which agent ran.
+        message = env.conversations.messages(conversation)[0]
+        assert env.conversations.text_of(message) == "informe_mora: solo Santiago"
+
+    def test_an_agent_run_without_instruction_is_as_before(self, env):
+        response = env.service.llm_query("acme", ANA, prompt_name="informe_mora", create_conversation=True)
+
+        assert "instruction" not in env.service._turn.call_args.kwargs
+        message = env.conversations.messages(
+            env.conversations.get_for_user("acme", ANA, response["conversation_id"]))[0]
+        assert message.content == "informe_mora"
+        assert env.conversations.text_of(message) == "informe_mora"
+
+    def test_an_instruction_without_an_agent_is_ignored(self, env):
+        env.service.llm_query("acme", ANA, question="hola", instruction="solo Santiago")
+
+        assert "instruction" not in env.service._turn.call_args.kwargs
+
     def test_a_second_turn_continues_the_conversation(self, env):
         first = env.service.llm_query("acme", ANA, question="uno", create_conversation=True)
         second = env.service.llm_query("acme", ANA, question="dos", conversation_id=first["conversation_id"])

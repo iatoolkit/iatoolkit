@@ -552,29 +552,248 @@ li {
     box-shadow: 0 0 0 3px rgba( var(--brand-primary-rgb), 0.25 );
 }
 
-/* The chosen prompt stays on one line, cut before the button that clears it. */
-.prompt-select-button.item-selected {
+/* Choosing and running an agent */
+.agent-picker {
+    max-width: 24rem;
+}
+
+.selected-agent,
+.agent-run {
+    --agent-color: var(--brand-primary-color, #0d6efd);
+    --agent-tint: color-mix(in srgb, var(--agent-color) 7%, #ffffff);
+    --agent-line: color-mix(in srgb, var(--agent-color) 28%, #ffffff);
+    /* Readable on the tint also when the brand color is a light one. */
+    --agent-text: color-mix(in srgb, var(--agent-color) 75%, #202123);
+}
+
+#prompt-assistant-collapse .card:has(.selected-agent:not([hidden])) {
+    background: color-mix(in srgb, var(--brand-primary-color, #0d6efd) 7%, #ffffff);
+    border-color: color-mix(in srgb, var(--brand-primary-color, #0d6efd) 28%, #ffffff);
+}
+
+#prompt-assistant-collapse .card-body {
+    padding: 0.75rem;
+}
+
+.selected-agent {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.selected-agent[hidden],
+.agent-picker[hidden] {
+    display: none;
+}
+
+.selected-agent-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+/* With fields, the header and the hint take the whole row, and the button follows the fields. */
+.selected-agent.has-fields .selected-agent-header {
+    grid-column: 1 / -1;
+}
+
+.agent-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: var(--agent-color);
+    color: var(--brand-text-on-primary, #ffffff);
+    font-size: 1.15rem;
+}
+
+.agent-heading {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.agent-label {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    color: var(--agent-text);
+}
+
+.agent-name {
+    font-size: 15px;
+    line-height: 1.4;
+    font-weight: 600;
+    color: #202123;
+    overflow-wrap: anywhere;
+}
+
+.selected-agent-clear {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: #5b6370;
+}
+
+.selected-agent-clear:hover {
+    color: #212529;
+    background: rgba(0, 0, 0, 0.06);
+}
+
+.agent-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.agent-fields:empty {
+    display: none;
+}
+
+.agent-field {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+.agent-field label {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: #40464f;
+}
+
+.agent-field label span {
+    font-weight: 400;
+    color: #5b6370;
+}
+
+.agent-field .form-control {
+    height: 44px;
+    font-size: 15px;
+}
+
+.run-agent-button,
+.run-agent-button:disabled {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    height: 44px;
+    padding: 0 1.25rem 0 1rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: var(--agent-color);
+    color: var(--brand-text-on-primary, #ffffff);
+    font-weight: 600;
+    align-self: end;
+}
+
+.run-agent-button:hover,
+.run-agent-button:active {
+    background: var(--agent-color) !important;
+    color: var(--brand-text-on-primary, #ffffff) !important;
+    filter: brightness(88%);
+}
+
+.run-agent-button:focus-visible {
+    outline: 3px solid #86b7fe;
+    outline-offset: 2px;
+}
+
+.run-agent-button:disabled {
+    opacity: 0.45;
+}
+
+.run-agent-hint {
+    grid-column: 1 / -1;
+    text-align: right;
+    font-size: 0.8125rem;
+    color: #5b6370;
+}
+
+/* An agent that was run, in the conversation: a card, not something the person wrote. */
+.agent-run {
+    align-self: flex-end;
+    flex: none;
+    width: fit-content;
+    max-width: min(28rem, 92%);
+    margin: 0.5rem 0;
+    border: 1px solid var(--agent-line);
+    border-radius: 12px 12px 0 12px;
+    background: var(--agent-tint);
     overflow: hidden;
-    text-overflow: ellipsis;
-    padding-right: 2.5rem;
 }
 
-/* estilo de la x que limpia el prompt seleccionado */
-#clear-selection-button {
-    position: absolute;
-    top: 50%;
-    right: 45px;
-    transform: translateY(-50%);
-    z-index: 5;
-    padding: 0.25rem 0.5rem;
-    color: #6c757d;
-    background-color: transparent;
+.agent-run-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem 0.75rem 0.75rem;
 }
 
-#clear-selection-button:hover {
-    color: #ffffff;
-    background-color: #6c757d;
-    border-radius: 0.25rem;
+.agent-run-params {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    margin-top: 0.25rem;
+    font-size: 0.8125rem;
+    color: #202123;
+    overflow-wrap: anywhere;
+}
+
+.agent-run-params span {
+    color: #5b6370;
+}
+
+.agent-run-instruction {
+    padding: 0.6rem 1rem;
+    border-top: 1px solid var(--agent-line);
+    background: #ffffff;
+    font-size: 15px;
+    line-height: 1.5;
+    color: #202123;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.agent-run-instruction span {
+    display: block;
+    font-size: 0.75rem;
+    color: #5b6370;
+}
+
+@media (max-width: 767.98px) {
+    .agent-picker {
+        max-width: none;
+    }
+
+    .selected-agent {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .agent-field {
+        flex-basis: 100%;
+    }
+
+    /* Under 16px iOS zooms into the field. */
+    .agent-field .form-control {
+        font-size: 16px;
+    }
+
+    .run-agent-hint {
+        text-align: center;
+    }
+
+    /* Enter and Esc say nothing on a phone: only what is missing. */
+    .run-agent-hint:not(.is-missing) {
+        display: none;
+    }
 }
 
 #send-button i {
