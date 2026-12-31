@@ -40,14 +40,12 @@ class TestLLMProxy:
         # Parches para los adaptadores
         self.openai_adapter_patcher = patch("iatoolkit.infra.llm_proxy.OpenAIAdapter")
         self.gemini_adapter_patcher = patch("iatoolkit.infra.llm_proxy.GeminiAdapter")
-        self.deepseek_adapter_patcher = patch("iatoolkit.infra.llm_proxy.DeepseekAdapter")
         self.openai_compatible_adapter_patcher = patch("iatoolkit.infra.llm_proxy.OpenAICompatibleChatAdapter")
         self.openrouter_adapter_patcher = patch("iatoolkit.infra.llm_proxy.OpenRouterAdapter")
         self.anthropic_adapter_patcher = patch("iatoolkit.infra.llm_proxy.AnthropicAdapter")
 
         self.mock_openai_adapter_class = self.openai_adapter_patcher.start()
         self.mock_gemini_adapter_class = self.gemini_adapter_patcher.start()
-        self.mock_deepseek_adapter_class = self.deepseek_adapter_patcher.start()
         self.mock_openai_compatible_adapter_class = self.openai_compatible_adapter_patcher.start()
         self.mock_openrouter_adapter_class = self.openrouter_adapter_patcher.start()
         self.mock_anthropic_adapter_class = self.anthropic_adapter_patcher.start()
@@ -55,14 +53,12 @@ class TestLLMProxy:
         # Instancias mock de adaptadores
         self.mock_openai_adapter_instance = MagicMock()
         self.mock_gemini_adapter_instance = MagicMock()
-        self.mock_deepseek_adapter_instance = MagicMock()
         self.mock_openai_compatible_adapter_instance = MagicMock()
         self.mock_openrouter_adapter_instance = MagicMock()
         self.mock_anthropic_adapter_instance = MagicMock()
 
         self.mock_openai_adapter_class.return_value = self.mock_openai_adapter_instance
         self.mock_gemini_adapter_class.return_value = self.mock_gemini_adapter_instance
-        self.mock_deepseek_adapter_class.return_value = self.mock_deepseek_adapter_instance
         self.mock_openai_compatible_adapter_class.return_value = self.mock_openai_compatible_adapter_instance
         self.mock_openrouter_adapter_class.return_value = self.mock_openrouter_adapter_instance
         self.mock_anthropic_adapter_class.return_value = self.mock_anthropic_adapter_instance
@@ -135,8 +131,6 @@ class TestLLMProxy:
                 return "openai"
             if "gemini" in model:
                 return "gemini"
-            if "deepseek" in model:
-                return "deepseek"
             if "claude" in model:
                 return "anthropic"
             return "unknown"
@@ -156,13 +150,11 @@ class TestLLMProxy:
             self.mock_openai_adapter_instance.create_response.assert_called_once()
             self.mock_gemini_adapter_instance.create_response.assert_not_called()
             self.mock_openai_compatible_adapter_instance.create_response.assert_not_called()
-            self.mock_deepseek_adapter_instance.create_response.assert_not_called()
             self.mock_openrouter_adapter_instance.create_response.assert_not_called()
 
             # Reset de llamadas de los adapters (no del cache de adapters)
             self.mock_openai_adapter_instance.reset_mock()
             self.mock_gemini_adapter_instance.reset_mock()
-            self.mock_deepseek_adapter_instance.reset_mock()
             self.mock_openai_compatible_adapter_instance.reset_mock()
             self.mock_openrouter_adapter_instance.reset_mock()
             self.mock_anthropic_adapter_instance.reset_mock()
@@ -176,39 +168,16 @@ class TestLLMProxy:
             self.mock_gemini_adapter_instance.create_response.assert_called_once()
             self.mock_openai_adapter_instance.create_response.assert_not_called()
             self.mock_openai_compatible_adapter_instance.create_response.assert_not_called()
-            self.mock_deepseek_adapter_instance.create_response.assert_not_called()
             self.mock_openrouter_adapter_instance.create_response.assert_not_called()
 
             # Reset de llamadas
             self.mock_openai_adapter_instance.reset_mock()
             self.mock_gemini_adapter_instance.reset_mock()
-            self.mock_deepseek_adapter_instance.reset_mock()
             self.mock_openai_compatible_adapter_instance.reset_mock()
             self.mock_openrouter_adapter_instance.reset_mock()
             self.mock_anthropic_adapter_instance.reset_mock()
 
-            # 3) Modelo DeepSeek
-            self.proxy.create_response(
-                company_short_name=self.company_short_name,
-                model="deepseek-v4-flash",
-                input=[],
-            )
-            self.mock_deepseek_adapter_instance.create_response.assert_called_once()
-            self.mock_openai_adapter_instance.create_response.assert_not_called()
-            self.mock_gemini_adapter_instance.create_response.assert_not_called()
-            self.mock_openai_compatible_adapter_instance.create_response.assert_not_called()
-            self.mock_anthropic_adapter_instance.create_response.assert_not_called()
-            self.mock_openrouter_adapter_instance.create_response.assert_not_called()
-
-            # Reset de llamadas
-            self.mock_openai_adapter_instance.reset_mock()
-            self.mock_gemini_adapter_instance.reset_mock()
-            self.mock_deepseek_adapter_instance.reset_mock()
-            self.mock_openai_compatible_adapter_instance.reset_mock()
-            self.mock_openrouter_adapter_instance.reset_mock()
-            self.mock_anthropic_adapter_instance.reset_mock()
-
-            # 4) Modelo Anthropic (mockeamos _get_or_create_client para no depender del SDK real)
+            # 3) Modelo Anthropic (mockeamos _get_or_create_client para no depender del SDK real)
             with patch.object(self.proxy, "_get_or_create_client", return_value=MagicMock()):
                 self.proxy.create_response(
                     company_short_name=self.company_short_name,
@@ -219,7 +188,6 @@ class TestLLMProxy:
             self.mock_openai_adapter_instance.create_response.assert_not_called()
             self.mock_gemini_adapter_instance.create_response.assert_not_called()
             self.mock_openai_compatible_adapter_instance.create_response.assert_not_called()
-            self.mock_deepseek_adapter_instance.create_response.assert_not_called()
             self.mock_openrouter_adapter_instance.create_response.assert_not_called()
 
     def test_routing_to_openai_compatible_provider_uses_model_config_provider(self):
@@ -268,29 +236,17 @@ class TestLLMProxy:
 
         assert provider == "openrouter"
 
-    def test_deepseek_applies_company_reasoning_effort_default(self):
-        self.model_registry_mock.get_provider.return_value = "deepseek"
-        self.config_service_mock.get_configuration.return_value = {
-            "provider_api_keys": {"deepseek": "DEEPSEEK_KEY"}
-        }
-        self.config_service_mock.get_llm_request_defaults.return_value = {
-            "text": {},
-            "reasoning": {"effort": "high"},
-        }
+    @pytest.mark.parametrize("model, configured", [
+        ("deepseek-v4-pro", {}),
+        ("deepseek-v4-pro", {"provider": "deepseek"}),
+        ("deepseek/deepseek-v4-pro", {"provider": "deepseek"}),
+    ])
+    def test_deepseek_without_openrouter_says_what_to_use(self, model, configured):
+        self.model_registry_mock.get_provider.side_effect = ModelRegistry().get_provider
+        self.config_service_mock.get_llm_model_config.return_value = configured
 
-        with patch.dict(os.environ, {"DEEPSEEK_KEY": "dummy"}, clear=True):
-            self.proxy.create_response(
-                company_short_name=self.company_short_name,
-                model="deepseek-v4-pro",
-                input=[],
-            )
-
-        self.mock_deepseek_adapter_instance.create_response.assert_called_once()
-        adapter_kwargs = self.mock_deepseek_adapter_instance.create_response.call_args.kwargs
-        assert adapter_kwargs["reasoning"] == {"effort": "high"}
-        self.config_service_mock.get_llm_request_defaults.assert_called_with(
-            self.company_short_name, "deepseek-v4-pro"
-        )
+        with pytest.raises(IAToolkitException, match="'deepseek/deepseek-v4-pro' with provider 'openrouter'"):
+            self.proxy.create_response(company_short_name=self.company_short_name, model=model, input=[])
 
     def test_create_response_wraps_client_when_telemetry_request_is_enabled(self):
         self.model_registry_mock.get_provider.return_value = "openai"
@@ -974,46 +930,6 @@ class TestLLMProxy:
         with patch.dict(os.environ, {"CF_ACCOUNT_ID": "cf-account"}, clear=True):
             with pytest.raises(IAToolkitException, match="authenticated_gateway: true"):
                 self.proxy._get_client_config(self.company_short_name, LLMProxy.PROVIDER_OPENAI)
-
-    def test_create_response_routes_deepseek_through_cloudflare_gateway(self):
-        self.model_registry_mock.get_provider.return_value = "deepseek"
-        self.config_service_mock.get_configuration.return_value = {
-            "provider_api_keys": {"deepseek": "DEEPSEEK_KEY"}
-        }
-        self.config_service_mock.get_llm_gateway_config.return_value = {
-            "enabled": True,
-            "vendor": "cloudflare",
-            "mode": "provider_native",
-            "gateway_id": "primary-gateway",
-            "account_id_secret_ref": "CF_ACCOUNT_ID",
-            "authenticated_gateway": True,
-            "cloudflare_api_token_secret_ref": "CF_API_TOKEN",
-            "credential_mode": "provider_key_in_request",
-        }
-
-        with patch.dict(
-            os.environ,
-            {
-                "DEEPSEEK_KEY": "sk-deepseek",
-                "CF_ACCOUNT_ID": "cf-account",
-                "CF_API_TOKEN": "cf-token",
-            },
-            clear=True,
-        ):
-            self.proxy.create_response(
-                company_short_name=self.company_short_name,
-                model="deepseek-v4-pro",
-                input=[],
-            )
-
-        self.mock_deepseek_adapter_instance.create_response.assert_called_once()
-        self.mock_openai_class.assert_called_once_with(
-            api_key="sk-deepseek",
-            base_url="https://gateway.ai.cloudflare.com/v1/cf-account/primary-gateway/deepseek",
-            timeout=ANY,
-            max_retries=0,
-            default_headers={"cf-aig-authorization": "Bearer cf-token"},
-        )
 
     def test_create_response_routes_openrouter_through_cloudflare_gateway(self):
         self.model_registry_mock.get_provider.return_value = "openrouter"

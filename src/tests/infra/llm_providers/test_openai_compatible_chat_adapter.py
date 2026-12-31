@@ -121,14 +121,9 @@ class TestOpenAICompatibleChatAdapter:
         )
 
         # An arbitrary OpenAI-compatible server answers 400 to a field it does not
-        # know, so this adapter forwards neither form. A provider whose API does
-        # accept it opts in, as DeepseekAdapter does.
+        # know, so this adapter forwards neither form.
         assert create.seen["reasoning_effort"] is None
         assert "reasoning" not in create.seen
-
-    def test_the_reasoning_flags_stay_off_so_subclasses_do_not_have_to_correct_them(self):
-        assert OpenAICompatibleChatAdapter.supports_reasoning is False
-        assert OpenAICompatibleChatAdapter.supports_reasoning_effort is False
 
     def test_create_response_retries_without_tool_choice_when_provider_rejects_it(self):
         self.mock_client.chat.completions.create.side_effect = [

@@ -44,7 +44,7 @@ def sse(events, done=False):
 
 
 class ChatWire:
-    """`chat.completions`: a compatible server, DeepSeek and OpenRouter."""
+    """`chat.completions`: a compatible server and OpenRouter."""
 
     def __init__(self, model, effort_of=lambda body: None):
         self.model, self.effort = model, effort_of
@@ -243,7 +243,6 @@ WIRES = {
     "openai": OpenAIWire(),
     "anthropic": AnthropicWire(),
     "gemini": GeminiWire(),
-    "deepseek": ChatWire("deepseek-v4-pro", lambda body: body.get("reasoning_effort")),
     "openrouter": ChatWire("google/gemini-3.8-flash", lambda body: (body.get("reasoning") or {}).get("effort")),
     "openai_compatible": ChatWire("local-model", lambda body: body.get("reasoning_effort") or body.get("reasoning")),
 }

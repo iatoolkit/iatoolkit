@@ -178,12 +178,9 @@ class TestFiles:
         kind = "images" if mime_type.startswith("image/") else "files"
         call = {"id": "t1", "type": "function", "function": {"name": TOOL, "arguments": "{}"}}
         items = [*QUESTION, {"role": "assistant", "content": "", "tool_calls": [call]}, result("t1", "R")]
-        try:
-            api.ask(Reply(text="ok"), input=items, tools=TOOLS,
-                    attachments=[{"name": name, "mime_type": mime_type, "base64": data}])
-            sent = data in json.dumps(api.bodies[-1])
-        except IAToolkitException:
-            sent = False  # refusing it out loud is also an answer
+        api.ask(Reply(text="ok"), input=items, tools=TOOLS,
+                attachments=[{"name": name, "mime_type": mime_type, "base64": data}])
+        sent = data in json.dumps(api.bodies[-1])
         # A compatible server may take them or not: off by default, and the
         # company declares it in `llm.capabilities_overrides`.
         offered = api.provider == "openai_compatible" or CAPABILITIES[api.provider][f"supports_native_{kind}"]

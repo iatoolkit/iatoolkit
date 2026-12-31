@@ -7,14 +7,14 @@ llm:
   - id: gpt-5.2
     label: gpt-5.2
     description: Fast, recommended for general purpose tasks.
-  - id: deepseek-v4-flash
-    label: deepseek-v4-flash
+  - id: deepseek/deepseek-v4.1-flash
+    label: DeepSeek V4.1 Flash
     description: Fast and cheap.
-    provider: deepseek
-  - id: deepseek-v4-pro
-    label: deepseek-v4-pro
+    provider: openrouter
+  - id: deepseek/deepseek-v4-pro
+    label: DeepSeek V4 Pro
     description: Stronger reasoning and tool use.
-    provider: deepseek
+    provider: openrouter
   - id: gemini-3-pro-preview
     label: gemini-3-pro-preview
     description: Fast
@@ -35,7 +35,6 @@ llm:
   provider_api_keys:
     openai: OPENAI_API_KEY
     gemini: GEMINI_API_KEY
-    deepseek: DEEP_SEEK_API_KEY
     openai_compatible: OSS_LLM_API_KEY
     openrouter: OPENROUTER_API_KEY
   openrouter:
@@ -63,7 +62,7 @@ llm:
   #   credential_mode: provider_key_in_request
   #   byok_alias: production
   #   providers:
-  #     deepseek:
+  #     anthropic:
   #       enabled: true
   #     gemini:
   #       credential_mode: cloudflare_managed

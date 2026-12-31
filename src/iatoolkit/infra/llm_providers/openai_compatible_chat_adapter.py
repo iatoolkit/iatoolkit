@@ -89,29 +89,16 @@ class OpenAICompatibleChatAdapter:
     #: `openai_compatible`) and its company overrides: what is not declared is
     #: turned into text before it gets here.
     supports_multimodal = True
-    #: `reasoning` is a **Responses API** parameter. This class calls
-    #: `chat.completions.create`, whose signature has no such argument, so the
-    #: OpenAI SDK raises a TypeError before any request leaves the process:
-    #: "Completions.create() got an unexpected keyword argument 'reasoning'".
-    #:
-    #: It was True here, and both subclasses overrode it to False — DeepSeek and
-    #: OpenRouter each had to correct the base. Nothing was served by this class
-    #: directly until a model with provider `openai_compatible` was added from the
-    #: catalogue, and that first request crashed.
-    supports_reasoning = False
-    #: The Chat Completions equivalent is the plain string `reasoning_effort`, and
-    #: it stays off *here*: this class targets any OpenAI-compatible server —
-    #: llama.cpp, vLLM, a private gateway — and a server that does not know the
-    #: field answers 400. A provider whose API does accept it opts in, which is
-    #: what DeepseekAdapter does.
-    supports_reasoning_effort = False
+    #: No reasoning level is sent here. This class targets any OpenAI-compatible
+    #: server - llama.cpp, vLLM, a private gateway - and one that does not know
+    #: the field answers 400. `reasoning`, as a named argument, is not an option
+    #: either: it belongs to the Responses API and the SDK refuses it before any
+    #: request leaves. OpenRouter sends its own in `_extend_call_kwargs`.
     supports_reasoning_content_messages = False
     supports_reasoning_details_messages = False
     reasoning_content_message_field = "reasoning_content"
     supports_metadata = False
     supports_parallel_tool_calls = False
-    supports_thinking = False
-    allow_follow_up_tool_calls = True
     #: Can report text and reasoning as they arrive (BL-023). A server that
     #: refuses to stream is asked again for the whole answer.
     supports_streaming = True
@@ -156,7 +143,6 @@ class OpenAICompatibleChatAdapter:
         images = kwargs.get("images") or []
         attachments = kwargs.get("attachments") or []
         text = kwargs.get("text") or {}
-        reasoning = kwargs.get("reasoning")
         metadata = kwargs.get("metadata")
         telemetry_execution = kwargs.get("telemetry_execution")
 
@@ -184,17 +170,6 @@ class OpenAICompatibleChatAdapter:
             tools_payload = self._build_tools_payload(tools)
             if not tools_payload:
                 tool_choice = None
-            elif not self.allow_follow_up_tool_calls:
-                has_function_outputs = any(
-                    item.get("type") == "function_call_output" for item in input
-                )
-                if has_function_outputs and tool_choice == "auto":
-                    logging.debug(
-                        "[%sAdapter] Detected function_call_output in input; disabling tools/tool_choice for this provider.",
-                        self.provider_label,
-                    )
-                    tools_payload = None
-                    tool_choice = None
 
             call_kwargs: Dict[str, Any] = {
                 "model": model,
@@ -210,13 +185,6 @@ class OpenAICompatibleChatAdapter:
             response_format = self._extract_response_format(text)
             if response_format:
                 call_kwargs["response_format"] = response_format
-
-            self._apply_reasoning_request_options(
-                call_kwargs=call_kwargs,
-                model=model,
-                reasoning=reasoning,
-                kwargs=kwargs,
-            )
 
             if self.supports_metadata and metadata:
                 call_kwargs["metadata"] = metadata
@@ -485,30 +453,6 @@ class OpenAICompatibleChatAdapter:
             return ["stream", "stream_options"]
         return []
 
-    def _apply_reasoning_request_options(
-        self,
-        call_kwargs: Dict[str, Any],
-        model: str,
-        reasoning: Optional[Dict[str, Any]],
-        kwargs: Dict[str, Any],
-    ) -> None:
-        reasoning_payload = self._build_reasoning_payload(reasoning, kwargs)
-        if self.supports_reasoning and reasoning_payload:
-            call_kwargs["reasoning"] = reasoning_payload
-
-        reasoning_effort = self._extract_reasoning_effort(reasoning, kwargs)
-        if self.supports_reasoning_effort:
-            mapped_effort = self._map_reasoning_effort(model, reasoning_effort, kwargs)
-            if mapped_effort:
-                call_kwargs["reasoning_effort"] = mapped_effort
-
-        if self.supports_thinking:
-            thinking_payload = self._build_thinking_payload(model, reasoning, kwargs)
-            if thinking_payload is not None:
-                extra_body = dict(call_kwargs.get("extra_body") or {})
-                extra_body["thinking"] = thinking_payload
-                call_kwargs["extra_body"] = extra_body
-
     @staticmethod
     def _extract_reasoning_effort(reasoning: Optional[Dict[str, Any]], kwargs: Dict[str, Any]) -> str:
         explicit_effort = kwargs.get("reasoning_effort")
@@ -538,42 +482,6 @@ class OpenAICompatibleChatAdapter:
             return {"effort": reasoning_effort}
 
         return None
-
-    def _map_reasoning_effort(self, model: str, effort: str, kwargs: Dict[str, Any]) -> Optional[str]:
-        _ = model
-        _ = kwargs
-        return effort or None
-
-    def _build_thinking_payload(
-        self,
-        model: str,
-        reasoning: Optional[Dict[str, Any]],
-        kwargs: Dict[str, Any],
-    ) -> Optional[Dict[str, Any]]:
-        _ = model
-        _ = reasoning
-        return self._normalize_thinking_payload(kwargs.get("thinking"))
-
-    @staticmethod
-    def _normalize_thinking_payload(raw_thinking: Any) -> Optional[Dict[str, Any]]:
-        if raw_thinking is None:
-            return None
-
-        if isinstance(raw_thinking, dict):
-            normalized = dict(raw_thinking)
-            thinking_type = str(normalized.get("type") or "").strip().lower()
-            if thinking_type:
-                normalized["type"] = thinking_type
-            return normalized
-
-        if isinstance(raw_thinking, bool):
-            return {"type": "enabled" if raw_thinking else "disabled"}
-
-        thinking_type = str(raw_thinking or "").strip().lower()
-        if not thinking_type:
-            return None
-
-        return {"type": thinking_type}
 
     def _build_messages_from_input(self, input_items: List[Dict]) -> List[Dict]:
         messages: List[Dict[str, Any]] = []
@@ -988,11 +896,6 @@ class OpenAICompatibleChatAdapter:
             content_parts=content_parts,
             provider_metadata=self._extract_provider_metadata(response),
         )
-
-    # Backward-compatible alias retained while the old DeepSeek-specific name
-    # is still referenced by a few tests/imports.
-    def _map_deepseek_chat_response(self, response: Any) -> LLMResponse:
-        return self._map_chat_completion_response(response)
 
     def _content_text(self, content: Any) -> str:
         """The text of a message, also from the servers that send it in parts."""

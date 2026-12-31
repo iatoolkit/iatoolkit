@@ -11,7 +11,6 @@ from iatoolkit.infra.llm_providers.openai_compatible_chat_adapter import OpenAIC
 class OpenRouterAdapter(OpenAICompatibleChatAdapter):
     """OpenRouter-specific adapter built on top of the shared chat.completions core."""
 
-    supports_reasoning = False
     supports_reasoning_content_messages = True
     supports_reasoning_details_messages = True
     reasoning_content_message_field = "reasoning"

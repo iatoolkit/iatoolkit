@@ -236,7 +236,7 @@ class BraintrustTelemetryBridge:
         self._ensure_runtime()
 
         provider_name = str(llm_provider or "").strip().lower()
-        if provider_name in {"openai", "xai", "deepseek", "openai_compatible", "openrouter"}:
+        if provider_name in {"openai", "xai", "openai_compatible", "openrouter"}:
             return self._braintrust.wrap_openai(client)
         if provider_name == "anthropic":
             return self._braintrust.wrap_anthropic(client)

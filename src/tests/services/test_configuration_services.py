@@ -999,7 +999,7 @@ class TestConfigurationService:
             "cloudflare_api_token_secret_ref": "CLOUDFLARE_API_TOKEN",
             "credential_mode": "provider_key_in_request",
             "providers": {
-                "deepseek": {
+                "anthropic": {
                     "enabled": True,
                     "credential_mode": "cloudflare_managed",
                 }
@@ -1225,6 +1225,17 @@ class TestConfigurationService:
         assert provider_config["base_url"] == "https://openrouter.ai/api/v1"
         assert provider_config["http_referer"] == "https://example.com/iatoolkit"
 
+    def test_validate_configuration_says_how_to_use_deepseek(self):
+        config = copy.deepcopy(MOCK_VALID_CONFIG)
+        config["llm"]["available_models"] = [{"id": "deepseek-v4-pro", "label": "x", "provider": "deepseek"}]
+        self.mock_asset_repo.exists.return_value = True
+        self.mock_asset_repo.read_text.return_value = "yaml"
+        self.mock_utility.load_yaml_from_string.return_value = config
+
+        errors = self.service.validate_configuration(self.COMPANY_NAME)
+
+        assert any("'deepseek/deepseek-v4-pro' with provider 'openrouter'" in error for error in errors)
+
     def test_get_llm_gateway_config_merges_provider_overrides(self):
         self.service._loaded_configs[self.COMPANY_NAME] = copy.deepcopy(MOCK_VALID_CONFIG)
         self.service._loaded_configs[self.COMPANY_NAME]["llm"]["gateway"] = {
@@ -1235,20 +1246,20 @@ class TestConfigurationService:
             "account_id_secret_ref": "CLOUDFLARE_ACCOUNT_ID",
             "credential_mode": "provider_key_in_request",
             "providers": {
-                "deepseek": {
+                "anthropic": {
                     "credential_mode": "cloudflare_managed",
                 }
             },
         }
 
         default_gateway_config = self.service.get_llm_gateway_config(self.COMPANY_NAME)
-        deepseek_gateway_config = self.service.get_llm_gateway_config(self.COMPANY_NAME, "deepseek")
+        anthropic_gateway_config = self.service.get_llm_gateway_config(self.COMPANY_NAME, "anthropic")
 
         assert default_gateway_config["credential_mode"] == "provider_key_in_request"
         assert "providers" not in default_gateway_config
-        assert deepseek_gateway_config["credential_mode"] == "cloudflare_managed"
-        assert deepseek_gateway_config["gateway_id"] == "primary-gateway"
-        assert deepseek_gateway_config["mode"] == "provider_native"
+        assert anthropic_gateway_config["credential_mode"] == "cloudflare_managed"
+        assert anthropic_gateway_config["gateway_id"] == "primary-gateway"
+        assert anthropic_gateway_config["mode"] == "provider_native"
 
     def test_get_llm_model_config_preserves_openrouter_model_routing_config(self):
         self.service._loaded_configs[self.COMPANY_NAME] = copy.deepcopy(MOCK_VALID_CONFIG)

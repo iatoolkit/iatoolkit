@@ -11,6 +11,10 @@ class TestModelRegistry:
     def test_openai_models_resolve_to_openai(self):
         assert self.registry.get_provider("gpt-5.2") == "openai"
 
+    def test_deepseek_goes_through_openrouter(self):
+        assert self.registry.get_provider("deepseek/deepseek-v4.1-flash") == "openrouter"
+        assert self.registry.get_provider("deepseek-v4-pro") == "unknown"
+
     def test_the_registry_no_longer_chooses_a_history_strategy(self):
         # Every provider runs on client-side history (BL-009).
         assert not hasattr(self.registry, "get_history_type")

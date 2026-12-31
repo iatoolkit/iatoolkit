@@ -1757,7 +1757,7 @@ class llmClient:
         schema_mode = str(response_contract.get("schema_mode") or "best_effort").strip().lower()
         response_mode = str(response_contract.get("response_mode") or "chat_compatible").strip().lower()
         provider = str(response_contract.get("provider") or "").strip().lower()
-        allow_additional_property_repair = provider in {"deepseek", "openai_compatible"}
+        allow_additional_property_repair = provider == "openai_compatible"
         # In strict mode the provider got every optional field as nullable
         # (StructuredOutputService.to_strict_schema): a null there means absent.
         drop_optional_nulls = schema_mode == "strict"
