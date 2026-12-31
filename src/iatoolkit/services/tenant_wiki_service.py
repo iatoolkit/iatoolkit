@@ -833,6 +833,76 @@ class TenantWikiService:
         self._refresh_root_index_if_generated(company_short_name, wiki)
         return self.get_page(company_short_name, wiki_key=wiki.wiki_key, path=page.path, include_system=True)
 
+    def create_pages(
+        self,
+        company_short_name: str,
+        *,
+        wiki_key: str,
+        pages: dict[str, str],
+        home: str | None = None,
+        edited_by: str | None = None,
+    ) -> dict:
+        """
+        Creates several pages (path -> markdown), and the home page if given,
+        writing the wiki's indexes once at the end. One `create_page` per page
+        rewrites them every time, which in a remote storage takes most of the time.
+        Nothing is written when a path is not valid or is already taken.
+        """
+        company, wiki, error = self._resolve_managed_wiki(company_short_name, wiki_key)
+        if error:
+            return error
+        normalized: dict[str, str] = {}
+        for path, markdown in (pages or {}).items():
+            normalized_path = self._normalize_managed_page_path(path)
+            if not normalized_path or normalized_path == self.INDEX_FILENAME:
+                return {"status": "error", "error_message": f"page path is not valid: {path}"}
+            if normalized_path in normalized or self.knowledge_wiki_repo.get_page_by_path(wiki.id, normalized_path):
+                return {"status": "error", "error_message": f"page already exists: {normalized_path}"}
+            normalized[normalized_path] = (
+                str(markdown or "").strip() or self._default_page_markdown(self._title_from_path(normalized_path)))
+
+        for path, markdown in normalized.items():
+            page = self._write_page_document(
+                company_short_name,
+                company_id=company.id,
+                wiki=wiki,
+                path=path,
+                storage_key=self._page_storage_key(wiki, path),
+                markdown=markdown,
+            )
+            self._record_page_revision(
+                company_id=company.id,
+                wiki=wiki,
+                page=page,
+                action="create",
+                markdown=markdown,
+                edited_by=edited_by,
+            )
+        if home is not None:
+            self._write_home(company_short_name, company.id, wiki, home, edited_by)
+        else:
+            self._refresh_root_index_if_generated(company_short_name, wiki)
+        return {"status": "success", "wiki": self.serialize_wiki(wiki), "paths": list(normalized)}
+
+    def _write_home(self, company_short_name: str, company_id: int, wiki: KnowledgeWiki, markdown: str,
+                    edited_by: str | None) -> None:
+        self.markdown_wiki_service.write_markdown(
+            company_short_name,
+            self._root_index_storage_key(wiki),
+            self._mark_root_index_as_manual(markdown),
+        )
+        self._record_page_revision(
+            company_id=company_id,
+            wiki=wiki,
+            page=None,
+            action="update",
+            path=self.INDEX_FILENAME,
+            markdown=markdown,
+            edited_by=edited_by,
+            metadata={"root_index": True},
+        )
+        self._write_generated_index(company_short_name, wiki)
+
     def save_page(
         self,
         company_short_name: str,
@@ -862,23 +932,7 @@ class TenantWikiService:
 
         markdown_text = str(markdown or "")
         if normalized_path == self.INDEX_FILENAME:
-            storage_key = self._root_index_storage_key(wiki)
-            self.markdown_wiki_service.write_markdown(
-                company_short_name,
-                storage_key,
-                self._mark_root_index_as_manual(markdown_text),
-            )
-            self._record_page_revision(
-                company_id=company.id,
-                wiki=wiki,
-                page=None,
-                action="update",
-                path=self.INDEX_FILENAME,
-                markdown=markdown_text,
-                edited_by=edited_by,
-                metadata={"root_index": True},
-            )
-            self._write_generated_index(company_short_name, wiki)
+            self._write_home(company_short_name, company.id, wiki, markdown_text, edited_by)
             return self.get_page(company_short_name, wiki_key=wiki.wiki_key, path=self.INDEX_FILENAME, include_system=True)
 
         page = self.knowledge_wiki_repo.get_page_by_path(wiki.id, normalized_path)
