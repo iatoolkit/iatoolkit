@@ -8,7 +8,7 @@
 A demo has an end date. The date is written by whoever manages the company's terms,
 under ``Company.parameters[ACCESS_EXPIRES_AT]``, and is honoured here: people cannot
 sign in, API keys stop working and no model runs. Nothing is deleted, so moving the
-date (or turning the demo into a customer) gives everything back.
+date gives everything back.
 """
 
 from __future__ import annotations
