@@ -316,6 +316,34 @@ class TestTenantWikiService:
         assert "[Remote Work](policies/remote-work.md)" in home["page"]["markdown"]
         assert "gone.md" not in home["page"]["markdown"]
 
+    def test_several_pages_are_created_writing_the_indexes_once(self, monkeypatch):
+        self.service.configure_wiki("acme", wiki_key="handbook", name="Handbook",
+                                    settings={"authoring_mode": "managed"})
+        written = []
+        write = self.service.markdown_wiki_service.write_markdown
+        monkeypatch.setattr(self.service.markdown_wiki_service, "write_markdown",
+                            lambda company, key, markdown: (written.append(key), write(company, key, markdown))[1])
+
+        result = self.service.create_pages(
+            "acme", wiki_key="handbook", home="# Welcome\n\nStart here.\n", edited_by="ana@acme.com",
+            pages={"people/leave": "# Leave\n\n15 days.\n", "sales.md": "# Sales\n\nNet of discounts.\n"})
+
+        assert result["status"] == "success" and result["paths"] == ["people/leave.md", "sales.md"]
+        root = "companies/acme/knowledge_wikis/handbook"
+        assert len(written) == 4 and written.count(f"{root}/index.md") == 1
+        assert "15 days." in self.service.get_page("acme", wiki_key="handbook", path="people/leave.md")["page"]["markdown"]
+        assert "Start here." in self.service.get_page("acme", wiki_key="handbook", path="/")["page"]["markdown"]
+
+    def test_no_page_is_created_when_one_of_them_cannot_be(self):
+        self.service.configure_wiki("acme", wiki_key="handbook", name="Handbook",
+                                    settings={"authoring_mode": "managed"})
+        self.service.create_page("acme", wiki_key="handbook", path="sales", title="Sales")
+
+        for taken in ("sales.md", "index.md"):
+            result = self.service.create_pages("acme", wiki_key="handbook", pages={"new.md": "# New", taken: "# X"})
+            assert result["status"] == "error"
+        assert self.service.get_page("acme", wiki_key="handbook", path="new.md")["status"] == "error"
+
     def test_managed_page_crud_updates_storage_and_home_index(self):
         self.service.configure_wiki(
             "acme",
