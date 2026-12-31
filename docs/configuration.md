@@ -476,7 +476,7 @@ prompts:
       attachment_fallback: extract
 
       # Optional request overrides for providers that support them
-      llm_model: gpt-5
+      llm_model: gpt-5.2
       llm_request_options:
         reasoning_effort: high
         store: false

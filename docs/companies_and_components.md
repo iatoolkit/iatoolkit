@@ -144,7 +144,7 @@ company.yaml
 │   ├── name                       # Human-readable company name shown in the UI
 │   ├── locale                     # Default locale/language (e.g., es_ES, en_US)
 │   └── llm                        # Primary LLM configuration for this company
-│       ├── model                  # LLM model name (e.g., gpt-5, gemini-pro)
+│       ├── model                  # LLM model name (e.g., gpt-5.2, gemini-pro)
 │       └── api-key                # Env var name that stores the LLM provider API key
 │
 ├── Embedding Provider            # Vector embeddings for semantic search
@@ -238,7 +238,7 @@ id: "sample_company"
 name: "Sample Company"
 locale: "es_ES"
 llm:
-  model: "gpt-5"
+  model: "gpt-5.2"
   api-key: "OPENAI_API_KEY"
 ```
 

@@ -122,7 +122,7 @@ Key fields:
     - `input_tokens`: Tokens sent to the LLM.
     - `output_tokens`: Tokens received from the LLM.
     - `total_tokens`: The sum of input and output tokens.
-    - `model`: The specific LLM model used (e.g., `gpt-5`).
+    - `model`: The specific LLM model used (e.g., `gpt-5.2`).
 - `answer_time` (Integer): The total time in seconds from receiving the query to generating the final answer.
 - `created_at` (DateTime): The timestamp for when the query was logged.
 
