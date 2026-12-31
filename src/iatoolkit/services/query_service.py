@@ -694,6 +694,8 @@ class QueryService:
                 "xai",
                 "openrouter",
                 "deepseek",
+                "anthropic",
+                "gemini",
             ))
         )
         text_verbosity_provider_supported = bool(

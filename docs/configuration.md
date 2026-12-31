@@ -152,6 +152,22 @@ llm:
   - Only `provider_native` mode is implemented.
   - Runtime support is currently wired for `openai`, `deepseek`, `anthropic`, and `gemini`.
   - `inference_tools` do not use `llm.gateway`; they keep their existing HTTP configuration.
+- Claude models called directly (provider `anthropic`):
+  - The reasoning level is sent as Anthropic's `effort` to the models that take one
+    (Opus 4.5 and every model from 4.6 on). `minimal` is sent as `low`; `xhigh` as
+    `high` before 4.7. Other models ignore the setting.
+  - Answers are read as a stream, and conversations and tool rounds use Anthropic's
+    prompt cache.
+  - Opus and Sonnet from 5.5 on, and Fable from 5.1 on, refuse being forced to call a
+    tool: they are asked for it in the prompt and may decide otherwise.
+- Gemini models called directly (provider `gemini`):
+  - The reasoning level is sent as `thinking_level` from Gemini 3 on, and as
+    `thinking_budget` to the 2.5 ones. A level the model does not take goes as the
+    nearest one: `minimal` as `low`, `xhigh` as `high`. If a model still refuses it,
+    the call is repeated without it.
+  - Without `max_tokens`, `temperature` or `top_p`, the model's own values apply.
+  - An output schema is also enforced by Gemini, except next to tools before Gemini 3
+    or next to a forced tool call: there it only travels in the prompt.
 - `default_attachment_mode` (optional, default `extracted_only`):
   - `extracted_only`
   - `native_only`

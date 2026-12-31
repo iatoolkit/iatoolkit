@@ -1,3 +1,4 @@
+import httpx
 import os
 import pytest
 from unittest.mock import patch, MagicMock, ANY
@@ -1336,3 +1337,19 @@ class TestModelCapabilities:
         )
 
         assert result is kwargs
+
+    def test_gemini_client_uses_the_configured_timeouts_without_a_deadline_for_the_answer(self, monkeypatch):
+        client = self._proxy()._create_client_for_provider(
+            "gemini", "key", connect_timeout_seconds=3, read_timeout_seconds=40)
+        requests = []
+
+        def handle(_, request):
+            requests.append(request)
+            return httpx.Response(200, json={})
+
+        monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
+        client.models.generate_content(model="gemini-3.8-flash", contents="hola")
+
+        assert "/v1beta/" in str(requests[0].url)
+        assert requests[0].extensions["timeout"] == {"connect": 3, "read": 40, "write": 40, "pool": 40}
+        assert "x-server-timeout" not in requests[0].headers
