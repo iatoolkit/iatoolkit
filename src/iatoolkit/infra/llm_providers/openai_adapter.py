@@ -42,8 +42,9 @@ class OpenAIAdapter:
     #: Reasoning models whose reasoning can travel between calls as encrypted
     #: items, for a model the catalogue does not describe: a model without
     #: reasoning answers the `include` with a 400. When the catalogue knows the
-    #: model, the proxy says so (`carries_reasoning`) and this list is not read.
-    _ENCRYPTED_REASONING_MODEL_PREFIXES = ("gpt-5", "o1", "o3", "o4")
+    #: model, the proxy says so (`carries_reasoning`) and this is not read.
+    #: Every generation from gpt-5 on reasons.
+    _ENCRYPTED_REASONING_MODELS = re.compile(r"o\d|gpt-(?:[5-9]|\d{2,})(?!\d)")
 
     def create_response(self,
                         model: str,
@@ -239,7 +240,7 @@ class OpenAIAdapter:
         name = str(model or "").strip().lower()
         if "-chat" in name:
             return False  # gpt-5-chat-latest and the like do not reason
-        return name.startswith(cls._ENCRYPTED_REASONING_MODEL_PREFIXES)
+        return cls._ENCRYPTED_REASONING_MODELS.match(name) is not None
 
     def _normalize_input_items(
         self,

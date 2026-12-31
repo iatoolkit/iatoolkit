@@ -322,7 +322,7 @@ curl -X POST \
   -H "Content-Type: application/json" \
   -d '{
         "user_identifier": "johndoe",
-        "model": "gpt-5-mini"
+        "model": "gpt-5.4-mini"
       }'
 ```
 

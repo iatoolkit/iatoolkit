@@ -1,0 +1,7 @@
+[
+ {
+  "status": 200,
+  "content_type": "text/event-stream",
+  "body": "data: {\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"banana\"}],\"role\": \"model\"},\"index\": 0}],\"usageMetadata\": {\"promptTokenCount\": 23,\"candidatesTokenCount\": 1,\"totalTokenCount\": 84,\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 23}],\"thoughtsTokenCount\": 60,\"serviceTier\": \"standard\"},\"modelVersion\": \"gemini-3.8-flash\",\"responseId\": \"8Uc2a8zNMa2V0PEPwNLjsAo\"}\r\n\r\ndata: {\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"\",\"thoughtSignature\": \"Eq0DCqoDAVjVB3v49KZOjA0PQTuLsTax4fDTCaGmrAXixlLWWZ32aZ2sxlWaKyg+LUHBjaqYA4KhUA8gIbRzD4wdB85HNio7cFF/xG1++LPD7PJVaeLogzxlM7sC6IyVCzKoXTmkZE2tQ0525+M95VnXQ8hEjJkSBb4pG8AM5NVvTocn/IQxq3OSVs9y8IayrJ7IPfZ/aRHZHxKIl1nmeZQBBxft3z7EeR7nCw60eOVad50nEUL0KyS18dSq3wJu1fiIqZSaf6ylQxF8ju3N62/kFFkuiNNYVScPxX4J0oFSor2WJYD+tc16DchHhy+k5ez7NR8EOkGnHNekl+A/m9ozTMdKDl63gHLkvsRJBurYEHgUCsB42TdPE0eBDDbCVaOGLFSICA2SS56wRUv7DNmcf2WzBce14X9t8S4DCAINxz+mW1pKGddL3+pJR56zNRXFSTZ9WwH2lecgQT0TtuHUsKgmcEFOHQqkacajFyKSRVwsPW2TNqXspIjXq07KytefDj75K6I2VIZbI4aPkeeg3thh87TuceWSFMXFR1Uuo9g7I8Rr/nGc3chkMZks\"}],\"role\": \"model\"},\"finishReason\": \"STOP\",\"index\": 0}],\"usageMetadata\": {\"promptTokenCount\": 23,\"candidatesTokenCount\": 1,\"totalTokenCount\": 84,\"promptTokensDetails\": [{\"modality\": \"TEXT\",\"tokenCount\": 23}],\"thoughtsTokenCount\": 60,\"serviceTier\": \"standard\"},\"modelVersion\": \"gemini-3.8-flash\",\"responseId\": \"8Uc2a8zNMa2V0PEPwNLjsAo\"}\r\n\r\n"
+ }
+]

@@ -513,8 +513,8 @@ class TestOpenAIAdapter:
         self.mock_openai_client.responses.create.return_value = self._empty_response()
 
         for model, expected in (
-            ('gpt-5', True), ('gpt-5-mini', True), ('o3', True),
-            ('gpt-4.1', False), ('gpt-5-chat-latest', False), ('grok-4', False),
+            ('gpt-5', True), ('gpt-5.2', True), ('gpt-6-luna', True), ('gpt-10', True), ('o3', True),
+            ('gpt-4.1', False), ('gpt-4o', False), ('gpt-5-chat-latest', False), ('grok-4', False),
         ):
             self.adapter.create_response(model=model, input=[{'role': 'user', 'content': 'x'}])
             call_kwargs = self.mock_openai_client.responses.create.call_args.kwargs

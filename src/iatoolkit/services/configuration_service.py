@@ -1677,7 +1677,7 @@ class ConfigurationService:
         return {
             'id': company_short_name,
             'name': company_short_name,
-            'llm': {'model': 'gpt-5', 'provider_api_keys': {'openai': ''}},
+            'llm': {'model': 'gpt-5.2', 'provider_api_keys': {'openai': ''}},
             'data_sources': {'sql': []},
             'tools': [],
             'prompts': {'prompt_categories': [], 'prompt_list': []},

@@ -1,0 +1,63 @@
+name: LLM adapters against the real APIs
+
+# Asks each provider a few made-up questions with the real keys. By hand: before a
+# release, or when a provider announces a change. It costs cents.
+# Never on pull_request: this repository is public and the job holds the keys.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: live only asks; record also leaves the answers as an artifact, to commit them
+        type: choice
+        options: [live, record]
+        default: live
+      only:
+        description: Part of the test names to run, such as anthropic (empty for all)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: llm-live
+
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.15'
+
+      - name: Install dependencies
+        run: |
+          pip install uv==0.12.19
+          uv sync --frozen
+
+      # Logs are public: no captured output and no traceback, only the scrubbed message.
+      - name: Ask the providers
+        env:
+          LLM_RESPONSES: ${{ inputs.mode }}
+          ONLY: ${{ inputs.only }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          uv run --no-sync pytest src/tests/infra/llm_providers/test_real_responses.py \
+            -k "test_real_response and ${ONLY:-test}" -v -p no:logging --show-capture=no --disable-warnings
+
+      - name: Keep the recorded answers
+        if: ${{ always() && inputs.mode == 'record' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: recordings
+          path: src/tests/infra/llm_providers/recordings/
+          if-no-files-found: ignore

@@ -686,6 +686,9 @@ Tests are organized to mirror the source code structure.
 **Unit Tests**: Test individual components in isolation with mocked dependencies
 - Located in `tests/services/`, `tests/repositories/`, etc.
 - Use `pytest` fixtures for setup
+- LLM adapters are also tested against recorded answers of the real providers
+  (`src/tests/infra/llm_providers/test_real_responses.py`). Before a release, run the
+  `llm-live.yml` workflow to ask the real APIs the same questions.
 - Mock external dependencies using `unittest.mock`
 
 **Integration Tests**: Test interactions between multiple components
