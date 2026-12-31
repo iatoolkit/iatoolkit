@@ -526,6 +526,19 @@ class TestTurnCancellation(_LLMClientFixture):
         assert "usage_estimated" not in query.stats
         assert len(query.function_calls) == 1
 
+    def test_a_sink_that_does_not_stream_still_stops_the_turn(self):
+        sink = _CancellingSink(cancel_on="tool_end")
+        sink.streams = False
+        self.proxy.create_response.side_effect = [_tool_response('r1', ('c1', 't', '{}')), _final_response()]
+        self.dispatcher.dispatch.return_value = {"ok": True}
+
+        with pytest.raises(TurnCancelled):
+            self._invoke(event_sink=sink)
+
+        assert self.proxy.create_response.call_count == 1
+        assert "stream_callbacks" not in self.proxy.create_response.call_args.kwargs
+        assert "stream" not in self._saved_query().stats
+
     def test_cancelled_before_a_tool_runs_skips_it(self):
         sink = _CancellingSink(cancel_on="round_end")
         self.proxy.create_response.side_effect = [_tool_response('r1', ('c1', 't', '{}'))]

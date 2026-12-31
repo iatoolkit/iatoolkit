@@ -42,6 +42,10 @@ class TurnCancelled(Exception):
 class ChatEventSink:
     """Where a turn reports its progress. The base class drops every event."""
 
+    #: Whether the model's answer is asked for in pieces. A sink nobody watches live,
+    #: there only to stop the turn, sets it to False and the calls stay as without a sink.
+    streams = True
+
     def emit(self, event: str, payload: Optional[Dict[str, Any]] = None) -> None:
         _ = event, payload
 

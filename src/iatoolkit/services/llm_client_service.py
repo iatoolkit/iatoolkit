@@ -370,7 +370,8 @@ class llmClient:
         # The model call in flight, for the usage of a turn stopped halfway (BL-023).
         round_state: Dict[str, Any] = {}
         # What a live turn looked like to the person, recorded in stats["stream"].
-        stream_metrics = StreamMetrics() if event_sink is not None else None
+        streams = event_sink is not None and getattr(event_sink, "streams", True) is not False
+        stream_metrics = StreamMetrics() if streams else None
         # A turn with an output schema answers in JSON: only its progress is
         # streamed, the final event renders the answer (BL-023).
         stream_answer_text = not (isinstance(response_contract, dict) and response_contract.get("schema"))
@@ -946,8 +947,9 @@ class llmClient:
                                stream_text: bool = True, round_state: Optional[Dict[str, Any]] = None,
                                stream_metrics: Optional[StreamMetrics] = None, **kwargs):
         """One call to the model. With an event sink, the call is announced and its
-        outcome reported (BL-023); without one it is the plain proxy call."""
-        if event_sink is None:
+        outcome reported (BL-023); without one, or with one that does not stream,
+        it is the plain proxy call."""
+        if event_sink is None or getattr(event_sink, "streams", True) is False:
             return self.llm_proxy.create_response(**kwargs)
 
         emit_safely(event_sink, "round_start", {"round": model_round})
