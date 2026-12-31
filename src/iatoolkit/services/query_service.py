@@ -693,7 +693,6 @@ class QueryService:
                 "openai",
                 "xai",
                 "openrouter",
-                "deepseek",
                 "anthropic",
                 "gemini",
             ))
@@ -874,8 +873,8 @@ class QueryService:
                 "response_schema": schema,
             }
 
-        if provider in ("deepseek", "openai_compatible"):
-            # DeepSeek supports JSON mode, but not strict JSON Schema enforcement.
+        if provider == "openai_compatible":
+            # JSON mode is what most servers have; strict JSON Schema is not.
             # We still append the schema contract to the prompt so nested required keys
             # are explicit for the model.
             return {
@@ -1844,7 +1843,7 @@ class QueryService:
             log_stage("build_user_turn_prompt")
 
             if prompt_output_contract.get("schema") and (
-                not output_schema or provider in ("gemini", "deepseek", "openai_compatible")
+                not output_schema or provider in ("gemini", "openai_compatible")
             ):
                 user_turn_prompt = self._append_structured_schema_instruction(
                     user_turn_prompt=user_turn_prompt,
@@ -2158,7 +2157,7 @@ class QueryService:
             )
 
             if prompt_output_contract.get("schema") and (
-                not output_schema or provider in ("gemini", "deepseek", "openai_compatible")
+                not output_schema or provider in ("gemini", "openai_compatible")
             ):
                 user_turn_prompt = self._append_structured_schema_instruction(
                     user_turn_prompt=user_turn_prompt,

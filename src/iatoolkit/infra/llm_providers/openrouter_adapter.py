@@ -11,14 +11,11 @@ from iatoolkit.infra.llm_providers.openai_compatible_chat_adapter import OpenAIC
 class OpenRouterAdapter(OpenAICompatibleChatAdapter):
     """OpenRouter-specific adapter built on top of the shared chat.completions core."""
 
-    supports_multimodal = True
-    supports_reasoning = False
     supports_reasoning_content_messages = True
     supports_reasoning_details_messages = True
     reasoning_content_message_field = "reasoning"
     supports_metadata = True
     supports_parallel_tool_calls = True
-    supports_streaming = True
 
     def __init__(self, openrouter_client):
         super().__init__(openai_compatible_client=openrouter_client, provider_label="OpenRouter")

@@ -755,6 +755,12 @@ class llmClient:
 
             # decode the LLM response
             decoded_response = self.decode_response(response)
+            if decoded_response["status"] and not f_calls and self._is_empty_response(response):
+                # Only when no tool ran: a turn that already acted may end
+                # without text, and failing it would invite to repeat the action.
+                logging.warning(f"[{company.short_name}] model '{model}' returned an empty answer.")
+                decoded_response["status"] = False
+                decoded_response["error_message"] = "LLM ERROR empty: el modelo respondió vacío, intenta de nuevo ..."
             decoded_response = self._apply_response_contract(decoded_response, response_contract)
             # A model that wrote a ```chart block instead of calling iat_chart
             # still gets a real chart (BL-025), validated like the tool's.
@@ -1507,6 +1513,10 @@ class llmClient:
                         part['error'] = "Failed to upload image"
 
 
+    @staticmethod
+    def _is_empty_response(response) -> bool:
+        return not str(response.output_text or "").strip() and not response.content_parts
+
     def decode_response(self, response) -> dict:
         message = response.output_text
         decoded_response = {
@@ -1747,7 +1757,7 @@ class llmClient:
         schema_mode = str(response_contract.get("schema_mode") or "best_effort").strip().lower()
         response_mode = str(response_contract.get("response_mode") or "chat_compatible").strip().lower()
         provider = str(response_contract.get("provider") or "").strip().lower()
-        allow_additional_property_repair = provider in {"deepseek", "openai_compatible"}
+        allow_additional_property_repair = provider == "openai_compatible"
         # In strict mode the provider got every optional field as nullable
         # (StructuredOutputService.to_strict_schema): a null there means absent.
         drop_optional_nulls = schema_mode == "strict"

@@ -114,6 +114,24 @@ class TestToolLoop(_LLMClientFixture):
         assert output["error_type"] == "INVALID_ARGUMENTS"
         assert result['stats']['tool_error_count'] == 1
 
+    def test_an_empty_answer_with_no_tools_is_an_error(self):
+        self.proxy.create_response.return_value = LLMResponse('r1', 'gpt-4o', 'completed', '', [], Usage(10, 0, 10))
+
+        result = self._invoke()
+
+        assert result['valid_response'] is False
+        assert "vacío" in result['error_message']
+
+    def test_an_empty_answer_after_a_tool_ran_is_not(self):
+        """The action is done: an error would invite to repeat it."""
+        self.dispatcher.dispatch.return_value = "sent"
+        self.proxy.create_response.side_effect = [
+            _tool_response('r1', ('call1', 'send_mail', '{}')),
+            LLMResponse('r2', 'gpt-4o', 'completed', '', [], Usage(10, 0, 10)),
+        ]
+
+        assert self._invoke()['valid_response'] is True
+
     def test_long_error_messages_are_truncated(self):
         self.dispatcher.dispatch.side_effect = RuntimeError("x" * 10_000)
         self.proxy.create_response.side_effect = [

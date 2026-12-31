@@ -15,7 +15,6 @@ class LLMGatewayResolver:
 
     PROVIDER_SLUGS = {
         "openai": "openai",
-        "deepseek": "deepseek",
         "anthropic": "anthropic",
         "gemini": "google-ai-studio",
         "openrouter": "openrouter",
@@ -118,7 +117,7 @@ class LLMGatewayResolver:
                     ),
                 )
             # Some SDKs insist on a non-null api_key even when upstream credentials are injected by Cloudflare.
-            resolved_api_key = "" if normalized_provider in {"openai", "deepseek", "gemini", "openrouter"} else None
+            resolved_api_key = "" if normalized_provider in {"openai", "gemini", "openrouter"} else None
         else:
             raise IAToolkitException(
                 IAToolkitException.ErrorType.CONFIG_ERROR,

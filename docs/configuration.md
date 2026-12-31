@@ -83,7 +83,6 @@ llm:
   provider_api_keys:
     openai: OPENAI_API_KEY
     gemini: GEMINI_API_KEY
-    deepseek: DEEP_SEEK_API_KEY
     openai_compatible: OSS_LLM_API_KEY
 
   providers:
@@ -101,7 +100,7 @@ llm:
     credential_mode: provider_key_in_request
     byok_alias: production
     providers:
-      deepseek:
+      anthropic:
         enabled: true
       gemini:
         credential_mode: cloudflare_managed
@@ -147,10 +146,10 @@ llm:
   - `cloudflare_api_token_secret_ref` / `cloudflare_api_token_env` (required when `authenticated_gateway: true`): token source for authenticated gateways.
   - `credential_mode` (optional): `provider_key_in_request` or `cloudflare_managed`.
   - `byok_alias` (optional): Cloudflare BYOK key alias sent as `cf-aig-byok-alias`.
-  - `providers` (object, optional): per-provider overrides for `openai`, `deepseek`, `anthropic`, and `gemini`.
+  - `providers` (object, optional): per-provider overrides for `openai`, `anthropic`, `gemini`, and `openrouter`.
 - Current gateway limitations:
   - Only `provider_native` mode is implemented.
-  - Runtime support is currently wired for `openai`, `deepseek`, `anthropic`, and `gemini`.
+  - Runtime support is currently wired for `openai`, `anthropic`, `gemini`, and `openrouter`.
   - `inference_tools` do not use `llm.gateway`; they keep their existing HTTP configuration.
 - Claude models called directly (provider `anthropic`):
   - The reasoning level is sent as Anthropic's `effort` to the models that take one
@@ -168,6 +167,18 @@ llm:
   - Without `max_tokens`, `temperature` or `top_p`, the model's own values apply.
   - An output schema is also enforced by Gemini, except next to tools before Gemini 3
     or next to a forced tool call: there it only travels in the prompt.
+- DeepSeek models go through OpenRouter: id `deepseek/<model>`, provider `openrouter`. There is
+  no direct DeepSeek provider.
+- Any server that speaks chat completions (provider `openai_compatible`: vLLM, llama.cpp, a private gateway):
+  - Answers are streamed. A server that refuses `stream`, `stream_options` or JSON mode
+    is asked again without it.
+  - The reasoning level is not sent: a server that does not know the field may refuse
+    the call.
+  - Reasoning the model writes as `<think>…</think>` at the start of its answer is
+    separated from it. If the server drops the opening tag, turn on its own reasoning
+    parser.
+  - Images and files are turned into text unless `capabilities_overrides.openai_compatible`
+    declares that the server takes them.
 - `default_attachment_mode` (optional, default `extracted_only`):
   - `extracted_only`
   - `native_only`

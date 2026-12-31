@@ -7,14 +7,13 @@
 from iatoolkit.services.configuration_service import ConfigurationService
 from iatoolkit.infra.llm_providers.openai_adapter import OpenAIAdapter
 from iatoolkit.infra.llm_providers.gemini_adapter import GeminiAdapter
-from iatoolkit.infra.llm_providers.deepseek_adapter import DeepseekAdapter
 from iatoolkit.infra.llm_providers.openai_compatible_chat_adapter import OpenAICompatibleChatAdapter
 from iatoolkit.infra.llm_providers.openrouter_adapter import OpenRouterAdapter
 from iatoolkit.infra.llm_providers.anthropic_adapter import AnthropicAdapter
 from iatoolkit.common.exceptions import IAToolkitException
 from iatoolkit.common.util import Utility
 from iatoolkit.infra.llm_response import LLMResponse
-from iatoolkit.common.model_registry import ModelRegistry
+from iatoolkit.common.model_registry import ModelRegistry, direct_deepseek_error
 from iatoolkit.common.interfaces.secret_provider import SecretProvider
 from iatoolkit.common.secret_resolver import resolve_secret
 from iatoolkit.infra.llm_gateway_resolver import LLMGatewayResolver
@@ -41,7 +40,6 @@ class LLMProxy:
     # Provider identifiers
     PROVIDER_OPENAI = "openai"
     PROVIDER_GEMINI = "gemini"
-    PROVIDER_DEEPSEEK = "deepseek"
     PROVIDER_XAI = "xai"
     PROVIDER_ANTHROPIC = "anthropic"
     PROVIDER_OPENAI_COMPATIBLE = "openai_compatible"
@@ -183,7 +181,7 @@ class LLMProxy:
         # model can take minutes, and the connection should not wait with it.
         self._release_database_transaction()
 
-        # Delegate to the adapter (OpenAI, Gemini, DeepSeek, xAI, Anthropic, etc.)
+        # Delegate to the adapter (OpenAI, Gemini, OpenRouter, Anthropic, etc.)
         return adapter.create_response(
             model=self._wire_model(model, model_config),
             input=input,
@@ -245,14 +243,15 @@ class LLMProxy:
             return self.PROVIDER_OPENAI
         if provider_key == "gemini":
             return self.PROVIDER_GEMINI
-        if provider_key == "deepseek":
-            return self.PROVIDER_DEEPSEEK
         if provider_key == "xai":
             return self.PROVIDER_XAI
         if provider_key == "anthropic":
             return self.PROVIDER_ANTHROPIC
         if provider_key == "openrouter":
             return self.PROVIDER_OPENROUTER
+
+        if str(model or "").strip().lower().startswith("deepseek"):
+            raise IAToolkitException(IAToolkitException.ErrorType.MODEL, direct_deepseek_error(model))
 
         raise IAToolkitException(
             IAToolkitException.ErrorType.MODEL,
@@ -262,6 +261,8 @@ class LLMProxy:
     def _resolve_provider_for_company_model(self, company_short_name: str, model: str) -> str:
         model_config = self.configuration_service.get_llm_model_config(company_short_name, model) or {}
         configured_provider = str(model_config.get("provider") or "").strip().lower()
+        if configured_provider == "deepseek":
+            raise IAToolkitException(IAToolkitException.ErrorType.MODEL, direct_deepseek_error(model))
         if configured_provider:
             return configured_provider
         return self._resolve_provider_from_model(model)
@@ -335,8 +336,6 @@ class LLMProxy:
             return OpenAIAdapter(client)
         if provider == self.PROVIDER_GEMINI:
             return GeminiAdapter(client)
-        if provider == self.PROVIDER_DEEPSEEK:
-            return DeepseekAdapter(client)
         if provider == self.PROVIDER_OPENAI_COMPATIBLE:
             return OpenAICompatibleChatAdapter(client, provider_label="OpenAI-compatible")
         if provider == self.PROVIDER_OPENROUTER:
@@ -450,7 +449,6 @@ class LLMProxy:
             capabilities.get("supports_reasoning_effort", provider in {
                 self.PROVIDER_OPENAI,
                 self.PROVIDER_XAI,
-                self.PROVIDER_DEEPSEEK,
                 self.PROVIDER_OPENROUTER,
                 self.PROVIDER_ANTHROPIC,
                 self.PROVIDER_GEMINI,
@@ -638,19 +636,6 @@ class LLMProxy:
             return OpenAI(
                 api_key=api_key or "",
                 base_url="https://api.x.ai/v1",
-                timeout=timeout,
-                max_retries=max_retries,
-                default_headers=default_headers or None,
-            )
-
-        if provider == self.PROVIDER_DEEPSEEK:
-            # Example: if you use the official deepseek client or OpenAI-compatible wrapper
-            # return DeepSeekAPI(api_key=api_key)
-
-            # We use OpenAI client with a DeepSeek base_url:
-            return OpenAI(
-                api_key=api_key or "",
-                base_url=base_url or "https://api.deepseek.com",
                 timeout=timeout,
                 max_retries=max_retries,
                 default_headers=default_headers or None,

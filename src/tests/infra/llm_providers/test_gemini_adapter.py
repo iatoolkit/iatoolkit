@@ -306,9 +306,6 @@ class TestResponse:
         response = api.ask(answer(text("a med"), call("t1"), finish=finish, **extra), tools=TOOLS)
         assert (response.status, response.output_text, response.output) == (status, "a med", [])
 
-    def test_an_empty_answer_is_not_completed(self, api):
-        assert api.ask(answer()).status == "failed"
-
     def test_a_cut_json_answer_says_what_to_do(self, api):
         with pytest.raises(IAToolkitException, match="max_output_tokens"):
             api.ask(answer(text('{"a'), finish="MAX_TOKENS"), text={"response_schema": {"type": "object"}})

@@ -15,7 +15,7 @@ from injector import inject, singleton
 from typing import Literal
 
 
-ProviderType = Literal["openai", "gemini", "deepseek", "xai", "anthropic", "openrouter", "openai_compatible", "unknown"]
+ProviderType = Literal["openai", "gemini", "xai", "anthropic", "openrouter", "openai_compatible", "unknown"]
 
 
 #: Providers a model can actually be served by: the ones `LLMProxy._build_adapter`
@@ -32,10 +32,15 @@ SERVABLE_PROVIDERS: tuple[str, ...] = (
     "openai",
     "anthropic",
     "gemini",
-    "deepseek",
     "openrouter",
     "openai_compatible",
 )
+
+
+def direct_deepseek_error(model: str | None = None) -> str:
+    """What to tell whoever still configures DeepSeek without OpenRouter (BL-024)."""
+    name = str(model or "").strip().removeprefix("deepseek/") or "deepseek-v4.1-flash"
+    return f"DeepSeek is served only through OpenRouter: use the model 'deepseek/{name}' with provider 'openrouter'."
 
 
 @dataclass(frozen=True)
@@ -109,8 +114,8 @@ class ModelRegistry:
     Central registry for model metadata.
 
     Responsibilities:
-    - Map a model name to its provider (openai, gemini, deepseek, etc.).
-    - Provide convenience helpers (is_openai, is_gemini, is_deepseek, etc.).
+    - Map a model name to its provider (openai, gemini, openrouter, etc.).
+    - Provide convenience helpers (is_openai, is_gemini, etc.).
     """
 
     @inject
@@ -120,10 +125,9 @@ class ModelRegistry:
         self._provider_patterns: dict[ProviderType, tuple[str, ...]] = {
             "openai": ("gpt", "gpt-5", "gpt-5-mini", "gpt-5.1"),
             "gemini": ("gemini", "gemini-3", "gemini-3-flash-preview"),
-            "deepseek": ("deepseek",),
             "xai": ("grok", "grok-1", "grok-beta"),
             "anthropic": ("claude", "claude-3", "claude-2"),
-            "openrouter": ("openrouter/",),
+            "openrouter": ("openrouter/", "deepseek/"),
         }
         self._reasoning_effort_options = ("minimal", "low", "medium", "high", "xhigh")
         self._text_verbosity_options = ("low", "medium", "high")
@@ -139,7 +143,7 @@ class ModelRegistry:
         Examples:
             "gpt-4o"        -> "openai"
             "gemini-pro"    -> "gemini"
-            "deepseek-v4-pro" -> "deepseek"
+            "deepseek/deepseek-v4-pro" -> "openrouter"
         """
         if not model:
             return "unknown"
@@ -156,7 +160,6 @@ class ModelRegistry:
         if candidate in {
             "openai",
             "gemini",
-            "deepseek",
             "xai",
             "anthropic",
             "openrouter",
@@ -209,7 +212,6 @@ class ModelRegistry:
             "openai",
             "xai",
             "openrouter",
-            "deepseek",
             "anthropic",
             "gemini",
         }
@@ -284,9 +286,6 @@ class ModelRegistry:
 
     def is_gemini_model(self, model: str) -> bool:
         return self.get_provider(model) == "gemini"
-
-    def is_deepseek_model(self, model: str) -> bool:
-        return self.get_provider(model) == "deepseek"
 
     def is_xai_model(self, model: str) -> bool:
         return self.get_provider(model) == "xai"

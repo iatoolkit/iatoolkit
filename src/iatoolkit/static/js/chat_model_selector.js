@@ -90,14 +90,14 @@ window.currentLlmReasoningEffort = window.currentLlmReasoningEffort || null;
         const normalizedModelId = String(model?.id || '').trim().toLowerCase();
         const inferredProvider = provider
             || (
-                normalizedModelId.includes('deepseek') ? 'deepseek'
+                normalizedModelId.startsWith('deepseek/') ? 'openrouter'
                 : normalizedModelId.startsWith('gpt-') || normalizedModelId.startsWith('o1') || normalizedModelId.startsWith('o3') || normalizedModelId.startsWith('o4') ? 'openai'
                 : normalizedModelId.startsWith('grok-') ? 'xai'
                 : normalizedModelId.startsWith('openrouter/') ? 'openrouter'
                 : ''
             );
 
-        return ['openai', 'xai', 'openrouter', 'deepseek', 'openai_compatible'].includes(inferredProvider);
+        return ['openai', 'xai', 'openrouter', 'openai_compatible'].includes(inferredProvider);
     }
 
     function getActiveModelMetadata() {

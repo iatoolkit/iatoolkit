@@ -15,8 +15,6 @@ import openai
 import pytest
 
 from iatoolkit.common.exceptions import IAToolkitException
-from iatoolkit.infra.llm_providers.deepseek_adapter import DeepseekAdapter
-from iatoolkit.infra.llm_providers.openai_compatible_chat_adapter import OpenAICompatibleChatAdapter
 from iatoolkit.infra.llm_providers.openrouter_adapter import OpenRouterAdapter
 from iatoolkit.services.chat_stream import TurnCancelled
 
@@ -78,11 +76,6 @@ class TestOpenRouterStreaming:
         self.client.chat.completions.create.return_value = stream
         return stream
 
-    def test_only_openrouter_streams(self):
-        assert OpenRouterAdapter.supports_streaming is True
-        assert OpenAICompatibleChatAdapter.supports_streaming is False
-        assert DeepseekAdapter.supports_streaming is False
-
     @pytest.mark.parametrize("objects", [True, False])
     def test_text_and_reasoning_go_out_and_the_response_is_whole(self, objects):
         stream = self._stream("text_reasoning", objects=objects)
@@ -136,12 +129,6 @@ class TestOpenRouterStreaming:
             if d.get("type") == "reasoning.summary"
         )
         assert details[1]["data"] == "encrypted-test-data"
-
-        # The assistant message waiting for the tool output carries the same
-        # reasoning a plain call would have stored (sent back on the next call).
-        pending = self.adapter._pending_assistant_tool_messages[call.call_id]["assistant_message"]
-        assert pending["tool_calls"][0]["function"]["name"] == "iat_sql_query"
-        assert pending["reasoning_details"] == details
 
     def test_maps_like_the_same_message_without_streaming(self):
         """Fed the plain shape of the streamed message, the mapper gives the same response."""

@@ -5,7 +5,7 @@
 from iatoolkit.repositories.models import Company
 from iatoolkit.common.interfaces.asset_storage import AssetRepository, AssetType
 from iatoolkit.common.interfaces.secret_provider import SecretProvider
-from iatoolkit.common.model_registry import ModelRegistry
+from iatoolkit.common.model_registry import ModelRegistry, direct_deepseek_error
 from iatoolkit.repositories.llm_query_repo import LLMQueryRepo
 from iatoolkit.repositories.profile_repo import ProfileRepo
 from iatoolkit.common.util import Utility
@@ -112,7 +112,7 @@ class ConfigurationService:
             add_error(section, "Must be a dictionary.")
             return
 
-        allowed_gateway_providers = {"openai", "deepseek", "anthropic", "gemini", "openrouter"}
+        allowed_gateway_providers = {"openai", "anthropic", "gemini", "openrouter"}
         allowed_gateway_modes = {"provider_native"}
         allowed_gateway_vendors = {"cloudflare"}
         allowed_credential_modes = {"provider_key_in_request", "cloudflare_managed"}
@@ -591,7 +591,6 @@ class ConfigurationService:
             supported_llm_providers = {
                 "openai",
                 "gemini",
-                "deepseek",
                 "xai",
                 "anthropic",
                 "openai_compatible",
@@ -626,7 +625,9 @@ class ConfigurationService:
                 normalized_model = self._normalize_model_entry(model_entry)
                 provider = str(normalized_model.get("provider") or "").strip().lower()
                 model_specific_config = normalized_model.get("config")
-                if provider and provider not in supported_llm_providers:
+                if provider == "deepseek":
+                    add_error(f"llm.available_models[{index}].provider", direct_deepseek_error(normalized_model.get("id")))
+                elif provider and provider not in supported_llm_providers:
                     add_error(
                         f"llm.available_models[{index}].provider",
                         f"Unsupported provider '{provider}'. Must be one of: {sorted(supported_llm_providers)}."

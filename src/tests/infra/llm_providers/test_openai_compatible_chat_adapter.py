@@ -3,6 +3,7 @@
 #
 # IAToolkit is open source software.
 
+import json
 import logging
 from unittest.mock import MagicMock, patch
 
@@ -12,6 +13,7 @@ import pytest
 
 from iatoolkit.common.exceptions import IAToolkitException
 from iatoolkit.infra.llm_providers.openai_compatible_chat_adapter import OpenAICompatibleChatAdapter
+from src.tests.infra.llm_providers.provider_wires import sse
 
 
 def _connection_error() -> openai.APIConnectionError:
@@ -119,14 +121,9 @@ class TestOpenAICompatibleChatAdapter:
         )
 
         # An arbitrary OpenAI-compatible server answers 400 to a field it does not
-        # know, so this adapter forwards neither form. A provider whose API does
-        # accept it opts in, as DeepseekAdapter does.
+        # know, so this adapter forwards neither form.
         assert create.seen["reasoning_effort"] is None
         assert "reasoning" not in create.seen
-
-    def test_the_reasoning_flags_stay_off_so_subclasses_do_not_have_to_correct_them(self):
-        assert OpenAICompatibleChatAdapter.supports_reasoning is False
-        assert OpenAICompatibleChatAdapter.supports_reasoning_effort is False
 
     def test_create_response_retries_without_tool_choice_when_provider_rejects_it(self):
         self.mock_client.chat.completions.create.side_effect = [
@@ -257,3 +254,130 @@ class TestStrictToolsWithAMap:
         payload = adapter._build_tools_payload([tools[0], {**tools[0], "name": "c"}])
         assert all(tool["function"]["strict"] is True for tool in payload)
 
+
+
+class _Callbacks:
+    def __init__(self):
+        self.text, self.reasoning = [], []
+
+    def raise_if_cancelled(self):
+        pass
+
+    def on_text_delta(self, value):
+        self.text.append(value)
+
+    def on_reasoning_delta(self, value):
+        self.reasoning.append(value)
+
+
+class TestAnyServer:
+    """What servers that speak chat.completions do differently, through the real SDK."""
+
+    ASK = [{"role": "user", "content": "Hola"}]
+    TOOLS = [{"type": "function", "name": "sumar", "description": "", "parameters": {"type": "object"}}]
+
+    def setup_method(self):
+        self.answers, self.bodies = [], []
+        client = openai.OpenAI(api_key="test", base_url="http://server.test/v1", max_retries=0,
+                               http_client=httpx.Client(transport=httpx.MockTransport(self._handle)))
+        self.adapter = OpenAICompatibleChatAdapter(client)
+
+    def _handle(self, request):
+        self.bodies.append(json.loads(request.content))
+        return self.answers.pop(0)
+
+    @staticmethod
+    def _whole(**message):
+        return httpx.Response(200, json={"id": "1", "object": "chat.completion", "created": 1, "model": "m", "choices": [
+            {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": None, **message}}]})
+
+    @staticmethod
+    def _stream(*deltas):
+        return sse([{"id": "1", "object": "chat.completion.chunk", "created": 1, "model": "m",
+                     "choices": [{"index": 0, "finish_reason": None, "delta": delta}]} for delta in deltas], done=True)
+
+    @staticmethod
+    def _refusal(message, status=400):
+        return httpx.Response(status, json={"error": {"message": message}})
+
+    def _ask(self, *answers, **kwargs):
+        self.answers = list(answers)
+        return self.adapter.create_response(model="m", input=self.ASK, **kwargs)
+
+    @pytest.mark.parametrize("content, reasoning, answer", [
+        ("<think>\nSumo.\n</think>\n\nSon 4", "Sumo.", "Son 4"),
+        ("\n<think></think>Son 4", "", "Son 4"),
+        ("<think>Sumo y me cort", "Sumo y me cort", ""),
+        ("Uso <think>x</think> aquí", "", "Uso <think>x</think> aquí"),
+        ("<thinking> es otra cosa", "", "<thinking> es otra cosa"),
+        ("<thi", "", "<thi"),
+        (" Son 4\n", "", " Son 4\n"),
+    ])
+    def test_reasoning_written_in_the_answer_is_taken_out(self, content, reasoning, answer):
+        whole = self._ask(self._whole(content=content))
+        callbacks = _Callbacks()
+        streamed = self._ask(self._stream(*({"content": char} for char in content)), stream_callbacks=callbacks)
+
+        for response in (whole, streamed):
+            assert (response.reasoning_content, response.output_text) == (reasoning, answer)
+        assert "".join(callbacks.text) == answer
+        assert "".join(callbacks.reasoning).strip() == reasoning
+
+    def test_a_long_answer_is_not_held_back(self):
+        callbacks = _Callbacks()
+        self._ask(self._stream({"content": "Son "}, {"content": "4"}), stream_callbacks=callbacks)
+        assert callbacks.text == ["Son ", "4"]
+
+    def test_content_in_parts(self):
+        parts = [{"type": "thinking", "thinking": []}, {"type": "text", "text": "Son "}, {"type": "text", "text": "4"}]
+        assert self._ask(self._whole(content=parts)).output_text == "Son 4"
+        assert self._ask(self._stream({"content": parts}), stream_callbacks=_Callbacks()).output_text == "Son 4"
+
+    @pytest.mark.parametrize("ids", [("", ""), ("same", "same")])
+    def test_calls_without_an_id_of_their_own_get_one(self, ids):
+        calls = [{"id": call_id, "type": "function", "function": {"name": "sumar", "arguments": "{}"}} for call_id in ids]
+        output = self._ask(self._whole(tool_calls=calls), tools=self.TOOLS).output
+        assert len({call.call_id for call in output if call.call_id}) == 2
+
+    @pytest.mark.parametrize("index", [{}, {"index": 0}])
+    def test_whole_calls_streamed_under_one_index_are_not_mixed(self, index):
+        deltas = [{"tool_calls": [{**index, "id": call_id, "type": "function",
+                                   "function": {"name": "sumar", "arguments": json.dumps({"a": call_id})}}]}
+                  for call_id in ("c1", "c2")]
+        output = self._ask(self._stream(*deltas), tools=self.TOOLS, stream_callbacks=_Callbacks()).output
+        assert [(call.call_id, call.name, json.loads(call.arguments)) for call in output] == [
+            ("c1", "sumar", {"a": "c1"}), ("c2", "sumar", {"a": "c2"})]
+
+    @pytest.mark.parametrize("status", [400, 422])
+    def test_json_mode_that_is_refused_is_left_out(self, status):
+        response = self._ask(
+            self._refusal("'response_format.type' must be 'json_schema' or 'text'", status), self._whole(content="{}"),
+            text={"response_format": {"type": "json_object"}})
+        assert response.output_text == "{}"
+        assert ["response_format" in body for body in self.bodies] == [True, False]
+
+    def test_a_refused_schema_is_an_error(self):
+        """Nothing else would tell that the server is not enforcing it."""
+        with pytest.raises(IAToolkitException):
+            self._ask(self._refusal("Invalid schema for response_format"),
+                      text={"response_format": {"type": "json_schema", "json_schema": {}}})
+
+    def test_a_server_that_does_not_report_usage_while_streaming(self):
+        callbacks = _Callbacks()
+        self._ask(self._refusal("Unknown field: stream_options"), self._stream({"content": "ok"}),
+                  stream_callbacks=callbacks)
+        assert callbacks.text == ["ok"]
+        assert (self.bodies[-1]["stream"], "stream_options" in self.bodies[-1]) == (True, False)
+
+    def test_a_server_that_does_not_stream_is_asked_for_the_whole_answer(self):
+        callbacks = _Callbacks()
+        response = self._ask(self._refusal("Cannot use tools with stream"), self._whole(content="ok"),
+                             tools=self.TOOLS, stream_callbacks=callbacks)
+        assert response.output_text == "ok"
+        assert "stream" not in self.bodies[-1]
+
+    def test_any_other_refusal_is_not_repeated(self):
+        with pytest.raises(IAToolkitException):
+            self._ask(self._refusal("context_length_exceeded"), stream_callbacks=_Callbacks(),
+                      text={"response_format": {"type": "json_object"}})
+        assert len(self.bodies) == 1

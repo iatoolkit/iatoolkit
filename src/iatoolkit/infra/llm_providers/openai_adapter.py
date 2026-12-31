@@ -584,18 +584,31 @@ class OpenAIAdapter:
             total_tokens=openai_response.usage.total_tokens if openai_response.usage else 0
         )
 
+        status = openai_response.status
+        reasoning_details = self._extract_encrypted_reasoning_items(openai_response) or None
+        if status == "incomplete":
+            details = getattr(openai_response, "incomplete_details", None)
+            reason = getattr(details, "reason", None)
+            logging.warning("[OpenAIAdapter] Unfinished response from %s: %s", openai_response.model, reason)
+            if reason == "content_filter":
+                status = "refusal"
+            # The arguments of its calls may be cut, and OpenAI refuses reasoning
+            # sent back without what followed it.
+            tool_calls = []
+            reasoning_details = None
+
         reasoning_list = self._extract_reasoning_content(openai_response)
         reasoning_str = "\n".join(reasoning_list)
 
         return LLMResponse(
             id=openai_response.id,
             model=openai_response.model,
-            status=openai_response.status,
+            status=status,
             output_text=output_text,
             output=tool_calls,
             usage=usage,
             reasoning_content=reasoning_str,
-            reasoning_details=self._extract_encrypted_reasoning_items(openai_response) or None,
+            reasoning_details=reasoning_details,
             content_parts=content_parts
         )
 

@@ -272,8 +272,8 @@ class TestVision:
     def test_vision_comes_from_the_provider_capabilities(self, runner, config):
         config.get_llm_model_config.return_value = {"provider": "openai"}
         assert runner.supports_images("acme", "gpt-default") is True
-        config.get_llm_model_config.return_value = {"provider": "deepseek"}
-        assert runner.supports_images("acme", "deepseek-chat") is False
+        config.get_llm_model_config.return_value = {"provider": "openai_compatible"}
+        assert runner.supports_images("acme", "local-model") is False
 
 
 class TestPlatformOnly:

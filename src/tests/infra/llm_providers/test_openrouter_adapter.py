@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 from iatoolkit.infra.llm_providers.openrouter_adapter import OpenRouterAdapter
 from iatoolkit.infra.llm_response import LLMResponse, ToolCall
+from iatoolkit.services.llm_client_service import llmClient
 
 
 class TestOpenRouterAdapter:
@@ -335,7 +336,7 @@ class TestOpenRouterAdapter:
 
         self.adapter.create_response(
             model="openai/gpt-5.2",
-            input=[{
+            input=[*llmClient._build_history_messages_from_response(result), {
                 "type": "function_call_output",
                 "call_id": "call_123",
                 "output": '{"answer":"python"}',
@@ -396,7 +397,7 @@ class TestOpenRouterAdapter:
 
         self.adapter.create_response(
             model="openai/gpt-5.2",
-            input=[{
+            input=[*llmClient._build_history_messages_from_response(result), {
                 "type": "function_call_output",
                 "call_id": "call_123",
                 "output": '{"answer":"python"}',
