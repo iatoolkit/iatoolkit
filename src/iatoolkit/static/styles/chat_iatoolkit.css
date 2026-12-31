@@ -500,6 +500,9 @@ li {
 }
 
 .dropdown-menu-soft .dropdown-item {
+    /* The menu is as wide as its button: a long description wraps inside it. */
+    white-space: normal;
+    overflow-wrap: anywhere;
     transition: all 0.15s ease-in-out;
 }
 
@@ -507,7 +510,9 @@ li {
 .dropdown-menu-soft .dropdown-item:focus {
     color: var(--brand-prompt-assistant-item-hover-text, #ffffff);
     background-color: var(--brand-prompt-assistant-item-hover-bg, #495057);
+    /* What the left gains the right gives, so the text does not wrap again. */
     padding-left: 1.5rem;
+    padding-right: 0.5rem;
     transition: all 0.15s ease-in-out;
 }
 
@@ -545,6 +550,13 @@ li {
     /* Marca el borde con un glow limpio */
     border-color: var(--brand-primary-color);
     box-shadow: 0 0 0 3px rgba( var(--brand-primary-rgb), 0.25 );
+}
+
+/* The chosen prompt stays on one line, cut before the button that clears it. */
+.prompt-select-button.item-selected {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-right: 2.5rem;
 }
 
 /* estilo de la x que limpia el prompt seleccionado */
