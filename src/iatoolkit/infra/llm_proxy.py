@@ -453,6 +453,7 @@ class LLMProxy:
                 self.PROVIDER_DEEPSEEK,
                 self.PROVIDER_OPENROUTER,
                 self.PROVIDER_ANTHROPIC,
+                self.PROVIDER_GEMINI,
             })
         )
         if not supports_reasoning_effort:
@@ -684,12 +685,19 @@ class LLMProxy:
             )
 
         if provider == self.PROVIDER_GEMINI:
-            # Example placeholder: you may already have a Gemini client factory elsewhere.
-            # Here you could create and configure the Gemini client (e.g. google.generativeai).
-            #
             from google.genai import Client
 
-            gemini_http_options = {"api_version": "v1alpha"}
+            def set_timeouts(request) -> None:
+                # The SDK takes one timeout and also sends it to Google as the
+                # deadline of the whole answer. It is ours: the wait to connect,
+                # and the wait between two pieces of a stream.
+                request.headers.pop("X-Server-Timeout", None)
+                request.extensions["timeout"] = timeout.as_dict()
+
+            gemini_http_options = {
+                "api_version": "v1beta",
+                "client_args": {"event_hooks": {"request": [set_timeouts]}},
+            }
             if base_url:
                 gemini_http_options["base_url"] = base_url
                 gemini_http_options["api_version"] = "v1"
@@ -697,6 +705,7 @@ class LLMProxy:
                 gemini_http_options["headers"] = dict(default_headers)
 
             return Client(api_key=api_key, http_options=gemini_http_options)
+
         if provider == self.PROVIDER_ANTHROPIC:
             try:
                 from anthropic import Anthropic

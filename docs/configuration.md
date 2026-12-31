@@ -160,6 +160,14 @@ llm:
     prompt cache.
   - Opus and Sonnet from 5.5 on, and Fable from 5.1 on, refuse being forced to call a
     tool: they are asked for it in the prompt and may decide otherwise.
+- Gemini models called directly (provider `gemini`):
+  - The reasoning level is sent as `thinking_level` from Gemini 3 on, and as
+    `thinking_budget` to the 2.5 ones. A level the model does not take goes as the
+    nearest one: `minimal` as `low`, `xhigh` as `high`. If a model still refuses it,
+    the call is repeated without it.
+  - Without `max_tokens`, `temperature` or `top_p`, the model's own values apply.
+  - An output schema is also enforced by Gemini, except next to tools before Gemini 3
+    or next to a forced tool call: there it only travels in the prompt.
 - `default_attachment_mode` (optional, default `extracted_only`):
   - `extracted_only`
   - `native_only`
