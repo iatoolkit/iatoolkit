@@ -168,6 +168,16 @@ llm:
   - Without `max_tokens`, `temperature` or `top_p`, the model's own values apply.
   - An output schema is also enforced by Gemini, except next to tools before Gemini 3
     or next to a forced tool call: there it only travels in the prompt.
+- Any server that speaks chat completions (provider `openai_compatible`: vLLM, llama.cpp, a private gateway):
+  - Answers are streamed. A server that refuses `stream`, `stream_options` or JSON mode
+    is asked again without it.
+  - The reasoning level is not sent: a server that does not know the field may refuse
+    the call.
+  - Reasoning the model writes as `<think>…</think>` at the start of its answer is
+    separated from it. If the server drops the opening tag, turn on its own reasoning
+    parser.
+  - Images and files are turned into text unless `capabilities_overrides.openai_compatible`
+    declares that the server takes them.
 - `default_attachment_mode` (optional, default `extracted_only`):
   - `extracted_only`
   - `native_only`

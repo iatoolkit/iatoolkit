@@ -7,8 +7,8 @@ import base64
 import json
 import logging
 import mimetypes
-import threading
 import time
+import uuid
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
@@ -24,6 +24,58 @@ from iatoolkit.infra.llm_response import LLMResponse, ToolCall, Usage
 from iatoolkit.services.chat_stream import TurnCancelled
 
 
+class _ThinkTagSplitter:
+    """Separates the reasoning a model writes as `<think>…</think>` before its answer.
+
+    A server without a reasoning parser (vLLM, llama.cpp, Ollama) leaves it in
+    the content, where it would be shown as the answer. Text is fed as it
+    arrives, so a tag may come split in pieces. Only an opening tag at the very
+    start counts: later on it is part of the answer.
+    """
+
+    _OPEN, _CLOSE = "<think>", "</think>"
+
+    def __init__(self):
+        self._state = "start"
+        self._held = ""
+
+    def feed(self, text: str, last: bool = False) -> tuple[str, str]:
+        """The (reasoning, answer) that can already be told apart; `last` gives all that is left."""
+        self._held += text
+        reasoning = ""
+
+        if self._state == "start":
+            seen = self._held.lstrip()
+            if seen.startswith(self._OPEN):
+                self._state = "thinking"
+                self._held = seen[len(self._OPEN):]
+            elif self._OPEN.startswith(seen) and not last:
+                return "", ""
+            else:
+                self._state = "answer"
+
+        if self._state == "thinking":
+            reasoning, closed, rest = self._held.partition(self._CLOSE)
+            if closed:
+                self._state = "gap"
+                self._held = rest
+            else:
+                # The end may be the beginning of the closing tag.
+                kept = 0 if last else next(
+                    (size for size in range(len(self._CLOSE) - 1, 0, -1)
+                     if reasoning.endswith(self._CLOSE[:size])), 0)
+                self._held = reasoning[len(reasoning) - kept:]
+                return reasoning[:len(reasoning) - kept], ""
+
+        if self._state == "gap":
+            self._held = self._held.lstrip()
+            if self._held:
+                self._state = "answer"
+
+        answer, self._held = self._held, ""
+        return reasoning, answer
+
+
 class OpenAICompatibleChatAdapter:
     """
     Adapter for Chat Completions-style providers.
@@ -32,7 +84,11 @@ class OpenAICompatibleChatAdapter:
     endpoint with `messages`, `tools`, `tool_calls`, and `response_format`.
     """
 
-    supports_multimodal = False
+    #: Images go as `image_url` and files as `file` parts. Whether the server
+    #: takes them is declared in llm_capabilities.yaml (off by default for
+    #: `openai_compatible`) and its company overrides: what is not declared is
+    #: turned into text before it gets here.
+    supports_multimodal = True
     #: `reasoning` is a **Responses API** parameter. This class calls
     #: `chat.completions.create`, whose signature has no such argument, so the
     #: OpenAI SDK raises a TypeError before any request leaves the process:
@@ -56,9 +112,9 @@ class OpenAICompatibleChatAdapter:
     supports_parallel_tool_calls = False
     supports_thinking = False
     allow_follow_up_tool_calls = True
-    #: Can report text and reasoning as they arrive (BL-023). Off here; turned
-    #: on by the providers whose stream has been checked against a plain call.
-    supports_streaming = False
+    #: Can report text and reasoning as they arrive (BL-023). A server that
+    #: refuses to stream is asked again for the whole answer.
+    supports_streaming = True
 
     #: `finish_reason` values that mean the answer is not whole, and the status
     #: they get. Tool calls in such a response are never run. Any other value, or
@@ -82,8 +138,6 @@ class OpenAICompatibleChatAdapter:
     def __init__(self, openai_compatible_client, provider_label: str = "OpenAI-compatible"):
         self.client = openai_compatible_client
         self.provider_label = provider_label
-        self._pending_assistant_tool_messages: Dict[str, Dict[str, Any]] = {}
-        self._pending_assistant_tool_messages_lock = threading.Lock()
 
     def create_response(self, model: str, input: List[Dict], **kwargs) -> LLMResponse:
         """
@@ -183,7 +237,7 @@ class OpenAICompatibleChatAdapter:
                 len(messages),
             )
             response = self._create_chat_completion(call_kwargs)
-            if stream_callbacks is not None:
+            if call_kwargs.get("stream") and stream_callbacks is not None:
                 response = self._consume_chat_stream(response, stream_callbacks)
 
             return self._map_chat_completion_response(response)
@@ -219,7 +273,8 @@ class OpenAICompatibleChatAdapter:
         content_parts: List[str] = []
         reasoning_parts: List[str] = []
         reasoning_details: Dict[Any, Dict[str, Any]] = {}
-        tool_calls: Dict[int, Dict[str, Any]] = {}
+        tool_calls: List[Dict[str, Any]] = []
+        think_tags = _ThinkTagSplitter()
         usage = None
         extras: Dict[str, Any] = {}
 
@@ -270,12 +325,13 @@ class OpenAICompatibleChatAdapter:
                         reasoning_details, self._get_message_value(delta, "reasoning_details")
                     )
 
-                    text = self._get_message_value(delta, "content")
-                    if isinstance(text, str) and text:
+                    text = self._content_text(self._get_message_value(delta, "content"))
+                    if text:
                         content_parts.append(text)
-                        stream_callbacks.on_text_delta(text)
+                        self._report_text(think_tags.feed(text), stream_callbacks)
 
                     self._merge_tool_call_deltas(tool_calls, self._get_message_value(delta, "tool_calls"))
+            self._report_text(think_tags.feed("", last=True), stream_callbacks)
         finally:
             close = getattr(stream, "close", None)
             if callable(close):
@@ -292,7 +348,7 @@ class OpenAICompatibleChatAdapter:
                     type=call["type"] or "function",
                     function=SimpleNamespace(name=call["name"], arguments=call["arguments"] or "{}"),
                 )
-                for _, call in sorted(tool_calls.items())
+                for call in sorted(tool_calls, key=lambda call: call["index"])
             ] or None,
             reasoning="".join(reasoning_parts) or None,
             reasoning_details=[
@@ -311,12 +367,26 @@ class OpenAICompatibleChatAdapter:
             **extras,
         )
 
-    def _merge_tool_call_deltas(self, tool_calls: Dict[int, Dict[str, Any]], deltas: Any) -> None:
+    @staticmethod
+    def _report_text(pieces: tuple[str, str], stream_callbacks: Any) -> None:
+        reasoning, answer = pieces
+        if reasoning:
+            stream_callbacks.on_reasoning_delta(reasoning)
+        if answer:
+            stream_callbacks.on_text_delta(answer)
+
+    def _merge_tool_call_deltas(self, tool_calls: List[Dict[str, Any]], deltas: Any) -> None:
         for position, delta in enumerate(deltas or []):
             index = self._get_message_value(delta, "index")
             index = position if index is None else int(index)
-            call = tool_calls.setdefault(index, {"id": "", "type": "", "name": "", "arguments": ""})
-            call["id"] = call["id"] or str(self._get_message_value(delta, "id") or "")
+            call_id = str(self._get_message_value(delta, "id") or "")
+            call = next((known for known in reversed(tool_calls) if known["index"] == index), None)
+            # Some servers send every call whole and under the same index, or
+            # under none: another id is another call.
+            if call is None or (call_id and call["id"] and call_id != call["id"]):
+                call = {"index": index, "id": "", "type": "", "name": "", "arguments": ""}
+                tool_calls.append(call)
+            call["id"] = call["id"] or call_id
             call["type"] = call["type"] or str(self._get_message_value(delta, "type") or "")
             function = self._get_message_value(delta, "function")
             if function is not None:
@@ -381,32 +451,39 @@ class OpenAICompatibleChatAdapter:
                 time.sleep(self._CONNECTION_ERROR_RETRY_DELAY_SECONDS)
                 attempt += 1
             except Exception as ex:
-                retry_call_kwargs = self._build_retry_without_tool_choice_kwargs(call_kwargs, ex)
-                if retry_call_kwargs is None:
+                rejected = self._rejected_options(call_kwargs, ex)
+                if not rejected:
                     raise
 
                 logging.warning(
-                    "[%sAdapter] Provider rejected tool_choice for model '%s'; retrying without tool_choice.",
+                    "[%sAdapter] Provider rejected %s for model '%s'; retrying without it.",
                     self.provider_label,
+                    rejected[0],
                     call_kwargs.get("model"),
                 )
-                return self.client.chat.completions.create(**retry_call_kwargs)
+                # Taken out for good: the caller looks at what was finally sent.
+                for option in rejected:
+                    call_kwargs.pop(option, None)
 
     @staticmethod
-    def _build_retry_without_tool_choice_kwargs(
-        call_kwargs: Dict[str, Any],
-        ex: Exception,
-    ) -> Optional[Dict[str, Any]]:
-        if "tool_choice" not in call_kwargs:
-            return None
-
+    def _rejected_options(call_kwargs: Dict[str, Any], ex: Exception) -> List[str]:
+        """The options the server refused that the call can go without."""
         error_message = str(ex or "").lower()
-        if "does not support this tool_choice" not in error_message:
-            return None
+        if "tool_choice" in call_kwargs and "does not support this tool_choice" in error_message:
+            return ["tool_choice"]
 
-        retry_call_kwargs = dict(call_kwargs)
-        retry_call_kwargs.pop("tool_choice", None)
-        return retry_call_kwargs
+        if not isinstance(ex, (openai.BadRequestError, openai.UnprocessableEntityError)):
+            return []
+
+        # JSON mode only: that schema is also in the prompt and checked on return.
+        response_format = call_kwargs.get("response_format") or {}
+        if response_format.get("type") == "json_object" and "response_format" in error_message:
+            return ["response_format"]
+        if "stream_options" in call_kwargs and "stream_options" in error_message:
+            return ["stream_options"]
+        if call_kwargs.get("stream") and "stream" in error_message:
+            return ["stream", "stream_options"]
+        return []
 
     def _apply_reasoning_request_options(
         self,
@@ -500,7 +577,6 @@ class OpenAICompatibleChatAdapter:
 
     def _build_messages_from_input(self, input_items: List[Dict]) -> List[Dict]:
         messages: List[Dict[str, Any]] = []
-        seen_tool_call_ids: set[str] = set()
 
         for item in input_items:
             if item.get("type") == "function_call_output":
@@ -508,14 +584,6 @@ class OpenAICompatibleChatAdapter:
                 output = item.get("output") or ""
 
                 call_id = str(item.get("call_id") or "").strip()
-                if call_id and call_id not in seen_tool_call_ids:
-                    pending_assistant_message = self._consume_pending_assistant_tool_message(call_id)
-                    if pending_assistant_message is not None:
-                        messages.append(pending_assistant_message)
-                        seen_tool_call_ids.update(
-                            self._extract_tool_call_ids(pending_assistant_message.get("tool_calls"))
-                        )
-
                 tool_message: Dict[str, Any] = {
                     "role": "tool",
                     "content": output,
@@ -539,7 +607,6 @@ class OpenAICompatibleChatAdapter:
             tool_calls = self._normalize_tool_calls(item.get("tool_calls"))
             if tool_calls:
                 message["tool_calls"] = tool_calls
-                seen_tool_call_ids.update(self._extract_tool_call_ids(tool_calls))
 
             self._attach_reasoning_to_message(
                 message,
@@ -558,37 +625,6 @@ class OpenAICompatibleChatAdapter:
             messages.append(message)
 
         return messages
-
-    def _consume_pending_assistant_tool_message(self, call_id: str) -> Optional[Dict[str, Any]]:
-        if not call_id:
-            return None
-
-        with self._pending_assistant_tool_messages_lock:
-            pending_entry = self._pending_assistant_tool_messages.get(call_id)
-            if not pending_entry:
-                return None
-
-            for pending_call_id in pending_entry.get("call_ids", []):
-                self._pending_assistant_tool_messages.pop(pending_call_id, None)
-
-            assistant_message = pending_entry.get("assistant_message")
-            return dict(assistant_message) if isinstance(assistant_message, dict) else None
-
-    @staticmethod
-    def _extract_tool_call_ids(tool_calls: Any) -> List[str]:
-        call_ids: List[str] = []
-        if not isinstance(tool_calls, list):
-            return call_ids
-
-        for tool_call in tool_calls:
-            if isinstance(tool_call, dict):
-                call_id = str(tool_call.get("id") or "").strip()
-            else:
-                call_id = str(getattr(tool_call, "id", "") or "").strip()
-            if call_id:
-                call_ids.append(call_id)
-
-        return call_ids
 
     def _normalize_tool_calls(self, tool_calls: Any) -> List[Dict[str, Any]]:
         normalized_tool_calls: List[Dict[str, Any]] = []
@@ -887,7 +923,10 @@ class OpenAICompatibleChatAdapter:
         tool_calls_out: List[ToolCall] = []
         content_parts: List[Dict] = []
 
-        output_text = getattr(message, "content", "") or ""
+        thought, output_text = _ThinkTagSplitter().feed(
+            self._content_text(self._get_message_value(message, "content")), last=True
+        )
+        reasoning_content = reasoning_content or thought.strip()
         if output_text:
             content_parts.append({"type": "text", "text": output_text})
 
@@ -907,15 +946,7 @@ class OpenAICompatibleChatAdapter:
 
         if tool_calls:
             logging.debug("[%s] RAW tool_calls: %s", self.provider_label, tool_calls)
-            normalized_tool_calls = self._normalize_tool_calls(tool_calls)
-            self._cache_pending_assistant_tool_message(
-                response=response,
-                message=message,
-                normalized_tool_calls=normalized_tool_calls,
-                reasoning_content=reasoning_content,
-                reasoning_details=reasoning_details,
-            )
-
+            used_ids: set[str] = set()
             for tc in tool_calls:
                 func = getattr(tc, "function", None)
                 if not func:
@@ -923,17 +954,22 @@ class OpenAICompatibleChatAdapter:
 
                 name = getattr(func, "name", "")
                 arguments = getattr(func, "arguments", "") or "{}"
+                # Without an id of its own, its result could not be told from another's.
+                call_id = str(getattr(tc, "id", "") or "").strip()
+                if not call_id or call_id in used_ids:
+                    call_id = f"call_{uuid.uuid4().hex}"
+                used_ids.add(call_id)
 
                 logging.debug(
                     "[%s] ToolCall generated -> id=%s name=%s arguments_raw=%s",
                     self.provider_label,
-                    getattr(tc, "id", ""),
+                    call_id,
                     name,
                     arguments,
                 )
                 tool_calls_out.append(
                     ToolCall(
-                        call_id=getattr(tc, "id", ""),
+                        call_id=call_id,
                         type="function_call",
                         name=name,
                         arguments=arguments,
@@ -958,38 +994,15 @@ class OpenAICompatibleChatAdapter:
     def _map_deepseek_chat_response(self, response: Any) -> LLMResponse:
         return self._map_chat_completion_response(response)
 
-    def _cache_pending_assistant_tool_message(
-        self,
-        response: Any,
-        message: Any,
-        normalized_tool_calls: List[Dict[str, Any]],
-        reasoning_content: str,
-        reasoning_details: Any = None,
-    ) -> None:
-        if not normalized_tool_calls:
-            return
-
-        assistant_message: Dict[str, Any] = {
-            "role": "assistant",
-            "content": getattr(message, "content", "") or "",
-            "tool_calls": normalized_tool_calls,
-        }
-        self._attach_reasoning_to_message(
-            assistant_message,
-            reasoning_content=reasoning_content,
-            reasoning_details=reasoning_details,
-        )
-
-        group_id = str(getattr(response, "id", "") or normalized_tool_calls[0]["id"]).strip()
-        pending_entry = {
-            "group_id": group_id,
-            "call_ids": [tool_call["id"] for tool_call in normalized_tool_calls],
-            "assistant_message": assistant_message,
-        }
-
-        with self._pending_assistant_tool_messages_lock:
-            for tool_call in normalized_tool_calls:
-                self._pending_assistant_tool_messages[tool_call["id"]] = pending_entry
+    def _content_text(self, content: Any) -> str:
+        """The text of a message, also from the servers that send it in parts."""
+        if isinstance(content, str):
+            return content
+        if not isinstance(content, list):
+            return ""
+        parts = (self._get_message_value(part, "text") for part in content
+                 if self._get_message_value(part, "type") == "text")
+        return "".join(part for part in parts if isinstance(part, str))
 
     def _extract_reasoning_from_message(self, message: Any) -> tuple[str, Any]:
         reasoning_content = self._coerce_optional_text(

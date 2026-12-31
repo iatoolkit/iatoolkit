@@ -83,13 +83,9 @@ def api(request, monkeypatch):
 
 
 @pytest.fixture(params=["whole", "streamed"])
-def mode(request, api):
+def mode(request):
     """The arguments of a call read in one piece, and of one read as it arrives."""
-    if request.param == "whole":
-        return {}
-    if not getattr(api.adapter, "supports_streaming", False):
-        pytest.skip(f"{api.provider} does not stream")
-    return {"stream_callbacks": Callbacks()}
+    return {} if request.param == "whole" else {"stream_callbacks": Callbacks()}
 
 
 def result(call_id, output):
@@ -177,7 +173,7 @@ class TestReasoningLevel:
 
 class TestFiles:
     @pytest.mark.parametrize("name, mime_type", [("a.pdf", "application/pdf"), ("b.png", "image/png")])
-    def test_a_file_is_sent_wherever_it_is_offered_in_every_round(self, api, name, mime_type):
+    def test_a_file_that_is_offered_is_sent_in_every_round(self, api, name, mime_type):
         data = base64.b64encode(f"contenido de {name}".encode()).decode()
         kind = "images" if mime_type.startswith("image/") else "files"
         call = {"id": "t1", "type": "function", "function": {"name": TOOL, "arguments": "{}"}}
@@ -188,19 +184,20 @@ class TestFiles:
             sent = data in json.dumps(api.bodies[-1])
         except IAToolkitException:
             sent = False  # refusing it out loud is also an answer
-        assert sent == CAPABILITIES[api.provider][f"supports_native_{kind}"]
+        # A compatible server may take them or not: off by default, and the
+        # company declares it in `llm.capabilities_overrides`.
+        offered = api.provider == "openai_compatible" or CAPABILITIES[api.provider][f"supports_native_{kind}"]
+        assert sent == offered
 
 
 class TestStreaming:
     def test_text_and_reasoning_go_out_as_they_arrive(self, api):
         callbacks = Callbacks()
         api.ask(Reply(text="Hola", reasoning="Pienso"), stream_callbacks=callbacks)
-        streams = getattr(api.adapter, "supports_streaming", False)
-        assert (callbacks.text, callbacks.reasoning) == (("Hola", "Pienso") if streams else ("", ""))
+        assert api.adapter.supports_streaming  # what the proxy looks at
+        assert (callbacks.text, callbacks.reasoning) == ("Hola", "Pienso")
 
     def test_a_cancelled_turn_is_not_an_error_of_the_provider(self, api):
-        if not getattr(api.adapter, "supports_streaming", False):
-            pytest.skip(f"{api.provider} does not stream")
         with pytest.raises(TurnCancelled):
             api.ask(Reply(text="Hola"), stream_callbacks=Callbacks(cancel=True))
 

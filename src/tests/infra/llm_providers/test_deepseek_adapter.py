@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 from iatoolkit.infra.llm_providers.deepseek_adapter import DeepseekAdapter
 from iatoolkit.infra.llm_response import LLMResponse, ToolCall
 from iatoolkit.common.exceptions import IAToolkitException
+from iatoolkit.services.llm_client_service import llmClient
 
 
 class TestDeepseekAdapter:
@@ -293,11 +294,10 @@ class TestDeepseekAdapter:
             "content": '{"rows": [{"id": 1, "name": "Alice"}]}',
         }
 
-    def test_create_response_reconstructs_assistant_tool_call_turn_before_tool_output(self):
+    def test_the_reasoning_of_a_tool_call_goes_back_with_it(self):
         """
         DeepSeek requires a prior assistant message with tool_calls before any tool
-        message. The adapter reconstructs that assistant message from the previous
-        model response when the caller only reinjects function_call_output items.
+        message, with the reasoning that led to them.
         """
         mock_tool_call = MagicMock()
         mock_tool_call.type = "function"
@@ -315,7 +315,7 @@ class TestDeepseekAdapter:
         ]
 
         tools = [{"type": "function", "function": {"name": "iat_sql_query"}}]
-        self.adapter.create_response(
+        response = self.adapter.create_response(
             model="deepseek-v4-pro",
             input=[{"role": "user", "content": "question"}],
             tools=tools,
@@ -326,6 +326,7 @@ class TestDeepseekAdapter:
         self.adapter.create_response(
             model="deepseek-v4-pro",
             input=[
+                *llmClient._build_history_messages_from_response(response),
                 {
                     "type": "function_call_output",
                     "call_id": "call_1",
