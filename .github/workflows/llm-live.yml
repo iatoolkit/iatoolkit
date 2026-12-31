@@ -69,16 +69,3 @@ jobs:
       - name: Print the recorded answers
         if: ${{ always() && github.event_name == 'push' }}
         run: tar cJ -C src/tests/infra/llm_providers recordings | base64 -w 4000 | sed 's/^/REC:/'
-
-      # Temporary: which of the models named in our configurations are still served.
-      - name: List the models
-        if: ${{ always() && github.event_name == 'push' }}
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: |
-          curl -s https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI_API_KEY" | jq -r '.data[].id' | grep -E '^(gpt-[0-9]|o[0-9]|text-embedding)[a-z0-9.-]*$' | sort | tr '\n' ' '
-          curl -s "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000" -H "x-goog-api-key: $GEMINI_API_KEY" | jq -r '.models[].name' | grep '^models/gemini' | sort | tr '\n' ' '
-          for m in gpt-5 gpt-5.1 gpt-5.2; do
-            echo "$m: $(curl -s https://api.openai.com/v1/responses -H "Authorization: Bearer $OPENAI_API_KEY" -H 'content-type: application/json' -d "{\"model\":\"$m\",\"input\":\"Say hi\",\"max_output_tokens\":16}" | jq -c '[.status, .error.code]')"
-          done

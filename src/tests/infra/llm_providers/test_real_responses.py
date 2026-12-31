@@ -74,7 +74,12 @@ TOOL = {
     },
     "strict": True,
 }
-NOTES = {"start": "The code is in the note called 'garden'.", "garden": "The code is 7391."}
+#: Some arithmetic, because a model that has nothing to think about sends no
+#: reasoning, and sending it back between rounds is what breaks most easily.
+NOTES = {
+    "197": "The code is in the note named with this number: the sum of the digits of 197, times 19.",
+    "323": "The code is 7391.",
+}
 
 
 def scrub(text):
@@ -170,8 +175,10 @@ def ask_plainly(api):
 def use_a_tool_twice(api):
     """The loop the app runs: streamed, with reasoning, and the history sent again each round."""
     messages, read = [{"role": "user", "content": (
-        "Find the code. Read the note called 'start' with the tool and follow what it says, one note at a time. "
+        "Find the code. Start with the note named with the sum of the first 12 prime numbers, in digits. "
+        "Read it with the tool and do what it says, one note at a time. "
         "Answer with the code only.")}], []
+    reasoned = False
     for _ in range(5):
         callbacks = Callbacks()
         response = api.ask(
@@ -181,6 +188,7 @@ def use_a_tool_twice(api):
         assert response.usage.input_tokens > 0 and response.usage.output_tokens > 0
         if not response.output:
             break
+        reasoned = reasoned or bool(response.reasoning_details or response.reasoning_content)
         messages = messages + llmClient._build_history_messages_from_response(response)
         for call in response.output:
             name = json.loads(call.arguments)["name"]
@@ -189,7 +197,9 @@ def use_a_tool_twice(api):
                 "type": "function_call_output", "call_id": call.call_id, "status": "completed",
                 "output": NOTES.get(name, "No such note.")})
 
-    assert read == ["start", "garden"]
+    assert read == ["197", "323"]
+    if MODE != "live":
+        assert reasoned, "The model did not reason before a tool: record it again"
     assert "7391" in response.output_text
 
 
