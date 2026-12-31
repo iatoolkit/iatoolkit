@@ -1430,6 +1430,8 @@ ui:
     queue: "Queue"
     timeout_seconds: "Timeout (seconds)"
     max_retries: "Retries"
+    max_consecutive_failures: "Failures in a row to stop"
+    max_consecutive_failures_help: "0 never stops. It applies to jobs that report each unit they process."
     arguments_json: "Arguments (JSON)"
     policies: "Policies"
     misfire_policy: "After downtime"
