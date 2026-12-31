@@ -29,11 +29,19 @@ gemini:
   max_files_per_request: 10
 
 anthropic:
-  supports_native_files: false
+  supports_native_files: true
   supports_native_images: true
-  supported_mime_types: []
-  preferred_native_mime_types: []
-  max_file_size_mb: 10
+  supported_mime_types:
+    - application/pdf
+    - text/plain
+    - text/csv
+    - application/json
+    - application/xml
+    - text/xml
+  preferred_native_mime_types:
+    - application/pdf
+  # A whole request may weigh 32 MB, and base64 adds a third to each file.
+  max_file_size_mb: 20
   max_files_per_request: 10
 
 deepseek:

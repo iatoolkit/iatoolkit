@@ -1564,7 +1564,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "anthropic", specifier = ">=0.83.0" },
+    { name = "anthropic", specifier = ">=0.83.0,<1" },
     { name = "bcrypt", specifier = "==4.2.1" },
     { name = "boto3", specifier = "==1.43.10" },
     { name = "botocore", specifier = "==1.43.10" },

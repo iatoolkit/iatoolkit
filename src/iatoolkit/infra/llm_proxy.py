@@ -452,6 +452,7 @@ class LLMProxy:
                 self.PROVIDER_XAI,
                 self.PROVIDER_DEEPSEEK,
                 self.PROVIDER_OPENROUTER,
+                self.PROVIDER_ANTHROPIC,
             })
         )
         if not supports_reasoning_effort:

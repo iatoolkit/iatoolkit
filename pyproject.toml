@@ -19,7 +19,7 @@ authors = [{ name = "Fernando Libedinsky" }]
 # a memory.
 dependencies = [
   "bcrypt==4.2.1",
-  "anthropic>=0.83.0",
+  "anthropic>=0.83.0,<1",
   "boto3==1.43.10",
   "botocore==1.43.10",
   "braintrust>=0.17.0",

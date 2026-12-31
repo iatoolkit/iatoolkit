@@ -1532,7 +1532,7 @@ class TestQueryService:
         }
 
     def test_llm_query_ignores_prompt_request_options_for_unsupported_provider(self):
-        self.mock_configuration_service.get_llm_model_config.return_value = {"provider": "anthropic"}
+        self.mock_configuration_service.get_llm_model_config.return_value = {"provider": "openai_compatible"}
         self.mock_tool_service.get_tools_for_llm.return_value = []
         self.mock_context_builder.build_user_turn_prompt.return_value = ("prompt content", "question", [])
         self.mock_context_builder.get_prompt_output_contract.return_value = {
@@ -1558,7 +1558,7 @@ class TestQueryService:
             company_short_name=MOCK_COMPANY_SHORT_NAME,
             user_identifier=MOCK_LOCAL_USER_ID,
             prompt_name="sales_prompt",
-            model="claude-3-7-sonnet",
+            model="local-model",
         )
 
         invoke_kwargs = self.mock_llm_client.invoke.call_args.kwargs

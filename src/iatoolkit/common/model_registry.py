@@ -210,6 +210,7 @@ class ModelRegistry:
             "xai",
             "openrouter",
             "deepseek",
+            "anthropic",
         }
         adapter_sends_verbosity = normalized_provider in {"openai", "xai", "openrouter"}
 
