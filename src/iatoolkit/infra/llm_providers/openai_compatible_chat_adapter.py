@@ -60,6 +60,15 @@ class OpenAICompatibleChatAdapter:
     #: on by the providers whose stream has been checked against a plain call.
     supports_streaming = False
 
+    #: `finish_reason` values that mean the answer is not whole, and the status
+    #: they get. Tool calls in such a response are never run. Any other value, or
+    #: none, is a finished answer: not every compatible server sends the field.
+    _UNFINISHED_STATUS = {
+        "length": "incomplete",
+        "content_filter": "refusal",
+        "error": "failed",
+    }
+
     #: `LLMProxy` builds every client with `max_retries=0` by default (see
     #: `LLMProxy.DEFAULT_MAX_RETRIES`), so a bare transport failure - DNS,
     #: TCP reset, TLS handshake - was previously only recovered by the RQ-level
@@ -495,14 +504,8 @@ class OpenAICompatibleChatAdapter:
 
         for item in input_items:
             if item.get("type") == "function_call_output":
-                output = item.get("output", "")
-                if not output:
-                    logging.warning(
-                        "[%sAdapter] function_call_output item without 'output': %s",
-                        self.provider_label,
-                        item,
-                    )
-                    continue
+                # Also when it is empty: a call without its result is refused.
+                output = item.get("output") or ""
 
                 call_id = str(item.get("call_id") or "").strip()
                 if call_id and call_id not in seen_tool_call_ids:
@@ -884,18 +887,25 @@ class OpenAICompatibleChatAdapter:
         tool_calls_out: List[ToolCall] = []
         content_parts: List[Dict] = []
 
+        output_text = getattr(message, "content", "") or ""
+        if output_text:
+            content_parts.append({"type": "text", "text": output_text})
+
+        finish_reason = self._get_message_value(choice, "finish_reason")
         tool_calls = getattr(message, "tool_calls", None) or []
-        if not tool_calls:
-            output_text = getattr(message, "content", "") or ""
-            status = "completed"
-
-            if output_text:
-                content_parts.append({
-                    "type": "text",
-                    "text": output_text
-                })
-
+        status = self._UNFINISHED_STATUS.get(finish_reason) if isinstance(finish_reason, str) else None
+        if status:
+            logging.warning(
+                "[%sAdapter] Unfinished response from %s: finish_reason=%s",
+                self.provider_label,
+                getattr(response, "model", ""),
+                finish_reason,
+            )
+            tool_calls = []  # their arguments may be cut
         else:
+            status = "tool_calls" if tool_calls else "completed"
+
+        if tool_calls:
             logging.debug("[%s] RAW tool_calls: %s", self.provider_label, tool_calls)
             normalized_tool_calls = self._normalize_tool_calls(tool_calls)
             self._cache_pending_assistant_tool_message(
@@ -929,9 +939,6 @@ class OpenAICompatibleChatAdapter:
                         arguments=arguments,
                     )
                 )
-
-            output_text = ""
-            status = "tool_calls"
 
         return LLMResponse(
             id=getattr(response, "id", ""),

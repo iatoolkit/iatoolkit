@@ -568,7 +568,7 @@ class GeminiAdapter:
                 })
 
         reason = self._finish_reason(chunks)
-        if reason == "STOP" and (tool_calls or content_parts):
+        if reason == "STOP":
             status = "tool_calls" if tool_calls else "completed"
         else:
             status = self._UNFINISHED_STATUS.get(reason, "failed")
