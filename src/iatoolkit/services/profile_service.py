@@ -413,6 +413,9 @@ class ProfileService:
         }
         SessionManager.set('company_sessions', company_sessions)
         SessionManager.set('active_company_short_name', company_short_name)
+        # The Google and SSO callbacks have no company in their URL: until here the request
+        # spoke the language of whichever company was open before.
+        self.lang_service.forget_current_language()
 
     def _set_active_company_short_name(self, company_short_name: str | None):
         if not company_short_name:

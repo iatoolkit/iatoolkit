@@ -101,6 +101,12 @@ class LanguageService:
 
         return g.lang
 
+    @staticmethod
+    def forget_current_language() -> None:
+        """The request changed company or person: the language is decided again."""
+        g.pop('lang', None)
+        g.pop('locale_ctx', None)
+
     def get_frontend_context(self) -> dict:
         """
         returns the configuration ready for JS inyection
