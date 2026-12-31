@@ -248,7 +248,7 @@ class ModelRegistry:
             defaults["text"] = {"verbosity": "low"}
             defaults["reasoning"] = {"effort": "low"}
 
-        # Gemini/DeepSeek/unknown: keep defaults empty to avoid sending unsupported parameters.
+        # The other providers keep the model's own values unless something is configured.
         return defaults
 
     def resolve_request_params(self, model: str, text: dict | None = None, reasoning: dict | None = None) -> dict:

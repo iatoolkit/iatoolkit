@@ -3,7 +3,7 @@
 #
 # IAToolkit is open source software.
 
-"""MIME helpers shared by the OpenAI-style adapters.
+"""MIME helpers shared by the adapters.
 
 Native attachments can come from the user or from a tool result
 (`__native_attachments__`). OpenAI rejects images sent as files, so the adapters
