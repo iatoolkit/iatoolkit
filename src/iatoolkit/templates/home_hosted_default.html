@@ -10,7 +10,7 @@
 {% endblock %}
 
 {% block content %}
-{% set lang = request.args.get('lang', 'en') %}
+{% set lang = (request.args.get('lang') or g.lang or 'en') %}
 <div class="container mt-4">
 {% include '_company_header.html' %}
 

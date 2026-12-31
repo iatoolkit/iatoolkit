@@ -199,3 +199,19 @@ class TestLanguageService:
             mock_session_manager.get.assert_not_called()
             self.mock_profile_repo.get_user_by_email.assert_not_called()
             self.mock_config_service.get_configuration.assert_not_called()
+
+    @patch('iatoolkit.services.language_service.SessionManager')
+    def test_a_login_leaves_the_language_of_the_company_open_before(self, mock_session_manager):
+        """The Google callback has no company in its URL: the chat it renders came out in the
+        language of the previous company."""
+        active = {'active_company_short_name': 'acme-en'}
+        mock_session_manager.get.side_effect = active.get
+        self.mock_config_service.get_configuration.side_effect = lambda company, _: {
+            'acme-en': 'en_US', 'acme-es': 'es'}[company]
+
+        with self.app.test_request_context():
+            assert self.language_service.get_current_language() == 'en'
+            active['active_company_short_name'] = 'acme-es'
+            self.language_service.forget_current_language()
+            assert self.language_service.get_current_language() == 'es'
+            assert g.locale_ctx['js_locale'] == 'es-ES'

@@ -6,7 +6,7 @@
         </p>
     </div>
 
-    {% set current_lang = request.args.get('lang', 'en') %}
+    {% set current_lang = (request.args.get('lang') or g.lang or 'en') %}
     {# Where the user was headed before being asked to log in — an MCP
        authorization, say. Both buttons carry it, so neither path drops it. #}
     {% set login_next = request.args.get('next') %}
