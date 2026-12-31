@@ -1445,6 +1445,8 @@ ui:
     queue: "Cola"
     timeout_seconds: "Timeout (segundos)"
     max_retries: "Reintentos"
+    max_consecutive_failures: "Fallas seguidas para detener"
+    max_consecutive_failures_help: "0 no detiene nunca. Aplica a los jobs que informan cada unidad que procesan."
     arguments_json: "Argumentos (JSON)"
     policies: "Políticas"
     misfire_policy: "Después de una interrupción"
