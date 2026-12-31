@@ -45,7 +45,7 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1"
 #: that reason. The compatible adapter is asked through OpenRouter, which speaks
 #: the format it expects.
 PROVIDERS = {
-    "openai": ("gpt-5-mini", "OPENAI_API_KEY", ""),
+    "openai": ("gpt-6-luna", "OPENAI_API_KEY", ""),
     "anthropic": ("claude-haiku-5-5", "ANTHROPIC_API_KEY", ""),
     "gemini": ("gemini-3.8-flash", "GEMINI_API_KEY", ""),
     "openrouter": ("google/gemini-3.8-flash", "OPENROUTER_API_KEY", OPENROUTER_URL),
@@ -175,7 +175,7 @@ def use_a_tool_twice(api):
     for _ in range(5):
         callbacks = Callbacks()
         response = api.ask(
-            messages, tools=[TOOL], tool_choice="auto", reasoning={"effort": "low"}, stream_callbacks=callbacks)
+            messages, tools=[TOOL], tool_choice="auto", reasoning={"effort": "high"}, stream_callbacks=callbacks)
         assert response.status in ("tool_calls", "completed")
         assert callbacks.text == response.output_text
         assert response.usage.input_tokens > 0 and response.usage.output_tokens > 0
