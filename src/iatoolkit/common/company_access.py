@@ -21,6 +21,26 @@ from iatoolkit.repositories.models import ServiceModel
 #: ISO date-time in UTC. Read for demos only: whatever it says, a customer is never cut.
 ACCESS_EXPIRES_AT = "access_expires_at"
 
+#: Keys of ``Company.parameters`` that the platform writes. The rest mirrors the
+#: ``parameters`` section of company.yaml, which is copied over on every load: these
+#: survive that copy, and the file cannot set them for a company that already exists.
+PLATFORM_PARAMETERS = frozenset({
+    ACCESS_EXPIRES_AT,
+    "billing_terms_required",
+    "demo_industry",
+    "runtime_guard",
+})
+
+
+def merge_company_parameters(stored: Any, from_file: Any) -> dict:
+    """The file's parameters, with what the platform had stored kept."""
+    stored = stored if isinstance(stored, dict) else {}
+    from_file = from_file if isinstance(from_file, dict) else {}
+    return {
+        **{key: value for key, value in from_file.items() if key not in PLATFORM_PARAMETERS},
+        **{key: value for key, value in stored.items() if key in PLATFORM_PARAMETERS},
+    }
+
 
 def access_expires_at(company: Any) -> datetime | None:
     """The moment a demo's access ends, or None when it does not end."""

@@ -235,6 +235,21 @@ class TestProfileRepo:
         assert result.id == self.company.id
         assert result.name == self.company.name
 
+    def test_loading_the_configuration_keeps_what_the_platform_stored(self):
+        self.company.parameters = {
+            'access_expires_at': '2027-01-14T23:59:59+00:00', 'runtime_guard': {'suspended': True},
+            'removed_from_file': 1, 'verify_account': True}
+        self.session.add(self.company)
+        self.session.commit()
+
+        self.repo.create_company(Company(short_name='open', parameters={
+            'verify_account': False, 'access_expires_at': '2099-01-01T00:00:00+00:00', 'demo_industry': 'x'}))
+
+        self.session.expire_all()
+        assert self.repo.get_company_by_short_name('open').parameters == {
+            'access_expires_at': '2027-01-14T23:59:59+00:00', 'runtime_guard': {'suspended': True},
+            'verify_account': False}
+
     def test_create_company_when_new_company(self):
         result = self.repo.create_company(Company(name='NewCompany', short_name='new'))
 

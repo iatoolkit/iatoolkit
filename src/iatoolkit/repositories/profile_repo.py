@@ -6,6 +6,7 @@
 from iatoolkit.repositories.models import (User, Company, user_company,
                                            UserFeedback, AccessLog, UserIdentity)
 from injector import inject
+from iatoolkit.common.company_access import merge_company_parameters
 from iatoolkit.repositories.database_manager import DatabaseManager
 from sqlalchemy import select, func, and_
 from sqlalchemy.exc import OperationalError
@@ -181,8 +182,10 @@ class ProfileRepo:
         if company:
             if new_company.name is not None and company.name != new_company.name:
                 company.name = new_company.name
-            if new_company.parameters is not None and company.parameters != new_company.parameters:
-                company.parameters = new_company.parameters
+            if new_company.parameters is not None:
+                parameters = merge_company_parameters(company.parameters, new_company.parameters)
+                if company.parameters != parameters:
+                    company.parameters = parameters
         else:
             # Si la compañía no existe, la añade a la sesión.
             self.session.add(new_company)
