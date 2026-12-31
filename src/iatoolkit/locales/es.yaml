@@ -3060,6 +3060,7 @@ errors:
     sso_email_missing: "Tu organización no compartió tu correo, así que no puedes ingresar de esta forma. Contacta a tu administrador."
     sso_email_not_trusted: "No se pudo verificar el correo de tu organización para esta empresa. Contacta a tu administrador."
     sso_account_conflict: "Esta cuenta ya está vinculada a otro usuario de tu organización. Contacta a tu administrador."
+    demo_expired: "La demo de este espacio terminó. Para continuar, contacta a quien te dio acceso."
     password_login_disabled: "Esta empresa ingresa con la cuenta de su organización. Usa el botón de arriba."
     google_login_disabled: "Esta empresa no permite ingresar con Google."
     google_email_not_verified: "Google no confirmó tu correo electrónico. Verifica tu cuenta de Google e inténtalo nuevamente."

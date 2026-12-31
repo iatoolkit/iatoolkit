@@ -34,6 +34,7 @@ from sqlalchemy import update
 from iatoolkit.common.interfaces.signup_policy_resolver import SignupPolicyResolver
 from iatoolkit.services.signup_policy_resolver import AllowAllSignupPolicyResolver
 from iatoolkit.common import access
+from iatoolkit.common.company_access import access_expired
 from iatoolkit.common import rate_limiter, security_counters
 from iatoolkit.common.user_errors import unexpected_error_message
 
@@ -142,6 +143,11 @@ class ProfileService:
 
     def _build_session_user_profile(self, user: User, company: Company, user_role: str | None,
                                     login_method: str | None = None) -> dict:
+        # Every way of signing in ends here, after the credentials were checked.
+        if access_expired(company):
+            return {'success': False, 'reason_code': 'DEMO_EXPIRED',
+                    'message': self.i18n_service.t('errors.auth.demo_expired')}
+
         if access.Access.registered():
             # What the person can do over the company (BL-010, Fase 1), for screens and
             # prompt context; access is always decided with `access.can`.
@@ -447,6 +453,10 @@ class ProfileService:
 
         if not user_identifier:
             # No authenticated web user.
+            return {}
+
+        # A session opened before a demo ended does not outlive it.
+        if access_expired(self.profile_repo.get_company_by_short_name(resolved_company_short_name)):
             return {}
 
         # Keep the fallback session pointer aligned with the company currently

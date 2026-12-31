@@ -22,6 +22,7 @@ import re
 import unicodedata
 import hashlib
 from iatoolkit.common import access
+from iatoolkit.common.company_access import access_expired
 
 
 class AuthService:
@@ -432,6 +433,10 @@ class AuthService:
 
         # get the company from the api_key_entry
         company = api_key_entry.company
+        if access_expired(company):
+            return {"success": False,
+                    "error_message": self.i18n_service.t('errors.auth.demo_expired'),
+                    "status_code": 403}
 
         # The key is a service account (BL-010, Fase 0): it acts as itself unless it
         # was allowed to act for users. Every result says which key acted.
