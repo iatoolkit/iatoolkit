@@ -409,7 +409,7 @@ ui:
   demo:
     title: "Demo para {name}"
     made_up: "Los datos son inventados: nada de lo que ves es de {name}."
-    home: "Un espacio con los datos de una empresa ficticia, para que hagas tus propias preguntas. Entra con tu correo y tu clave."
+    home: "Un espacio con los datos de una empresa ficticia, para que hagas tus propias preguntas. Ingresa para empezar."
     open_until: "Disponible hasta el {day} de {month} de {year}."
     months: "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre"
 

@@ -395,7 +395,7 @@ ui:
   demo:
     title: "Demo for {name}"
     made_up: "The data is made up: nothing you see belongs to {name}."
-    home: "A workspace with the data of a fictional company, for you to ask your own questions. Sign in with your email and password."
+    home: "A workspace with the data of a fictional company, for you to ask your own questions. Sign in to start."
     open_until: "Open until {month} {day}, {year}."
     months: "January February March April May June July August September October November December"
 
