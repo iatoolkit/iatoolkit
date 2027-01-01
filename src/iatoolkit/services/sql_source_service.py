@@ -12,7 +12,7 @@ from injector import inject, singleton
 from iatoolkit.common.bridge_validation import validate_bridge_is_registered
 from iatoolkit.common.exceptions import IAToolkitException
 from iatoolkit.common.interfaces.secret_provider import SecretProvider
-from iatoolkit.common.secret_resolver import normalize_secret_ref, resolve_secret
+from iatoolkit.common.secret_resolver import normalize_secret_ref
 from iatoolkit.repositories.models import Company, SqlSource
 from iatoolkit.repositories.profile_repo import ProfileRepo
 from iatoolkit.repositories.bridge_repo import BridgeRepo
@@ -353,7 +353,8 @@ class SqlSourceService:
 
         if connection_type == SqlSource.CONNECTION_DIRECT:
             secret_ref = normalize_secret_ref(src.connection_string_env)
-            db_uri = resolve_secret(self.secret_provider, company_short_name, secret_ref)
+            db_uri = self.secret_provider.get_connection_secret(
+                company_short_name, secret_ref, kind="sql") if secret_ref else None
             if not db_uri:
                 logging.error(
                     "Skipping SQL source '%s' for '%s': missing secret '%s'.",

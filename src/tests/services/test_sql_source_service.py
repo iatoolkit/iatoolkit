@@ -279,12 +279,13 @@ class TestSqlSourceService:
             bridge_missing_id,
         ]
 
-        def secret_side_effect(_company_short_name, secret_ref, default=None):
+        def secret_side_effect(_company_short_name, secret_ref, default=None, *, kind="http"):
+            assert kind == "sql"
             if secret_ref == "WEALTH_DATABASE_URI":
                 return "postgresql://user:pwd@localhost/wealth"
             return default
 
-        self.secret_provider.get_secret.side_effect = secret_side_effect
+        self.secret_provider.get_connection_secret.side_effect = secret_side_effect
 
         result = self.service.refresh_runtime(self.company_short_name)
 
@@ -311,7 +312,7 @@ class TestSqlSourceService:
             is_active=True,
         )
         self.sql_source_repo.get_by_database.return_value = source
-        self.secret_provider.get_secret.return_value = "postgresql://user:pwd@localhost/wealth"
+        self.secret_provider.get_connection_secret.return_value = "postgresql://user:pwd@localhost/wealth"
 
         def register_side_effect(_company_short_name, database_name, _config):
             self.sql_service.get_db_names.return_value = [database_name]
