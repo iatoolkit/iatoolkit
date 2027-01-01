@@ -15,11 +15,10 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from iatoolkit.common.company_access import access_expires_at
+from iatoolkit.common.company_access import DEMO_SHOWCASE, access_expires_at
 from iatoolkit.repositories.models import ServiceModel
 
-#: A demo whose name ends like this is the made-up company itself, kept to be shown by
-#: whoever sells. Any other carries the name of the prospect it was made for.
+#: How a demo kept to be shown was told before ``DEMO_SHOWCASE``: by the end of its name.
 SHOWCASE_SUFFIX = re.compile(r"\s*\(demo\)\s*$", re.IGNORECASE)
 #: Its end is said only when it is close enough to matter to who is trying it.
 SAY_END_WITHIN = timedelta(days=45)
@@ -30,10 +29,12 @@ def demo_entry(company: Any, now: datetime | None = None) -> dict[str, Any] | No
     if company is None or ServiceModel.of(company) is not ServiceModel.demo:
         return None
     name = str(getattr(company, "name", "") or "").strip()
+    parameters = getattr(company, "parameters", None)
+    showcase = isinstance(parameters, dict) and parameters.get(DEMO_SHOWCASE) is True
     ends = access_expires_at(company)
     return {
         "name": SHOWCASE_SUFFIX.sub("", name) or name,
-        "has_prospect": not SHOWCASE_SUFFIX.search(name),
+        "has_prospect": not (showcase or SHOWCASE_SUFFIX.search(name)),
         "ends_on": ends.date() if ends and ends - (now or datetime.now(timezone.utc)) <= SAY_END_WITHIN else None,
     }
 
