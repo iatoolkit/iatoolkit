@@ -1,0 +1,26 @@
+{# The empty chat of a company that says where to start (common/demo_entry.py). It goes
+   away with the first question and comes back with a new conversation. #}
+{% import '_demo_entry.html' as entry with context %}
+<section class="chat-welcome" aria-labelledby="chat-welcome-title">
+    <h1 id="chat-welcome-title" class="chat-welcome-title">
+        {% if welcome.demo %}{{ entry.title(welcome.demo) }}{% else %}{{ welcome.name }}{% endif %}
+    </h1>
+    <p class="chat-welcome-text">
+        {% if welcome.first_name %}{{ t('ui.chat.welcome_hello', name=welcome.first_name) }}{% endif %}
+        {{ welcome.text }}
+        {% if welcome.demo and welcome.demo.has_prospect %}{{ t('ui.demo.made_up', name=welcome.demo.name) }}{% endif %}
+    </p>
+    <h2 class="chat-welcome-start">{{ t('ui.chat.welcome_start') }}</h2>
+    <div class="chat-welcome-questions">
+        {% for item in welcome.questions %}
+        <button type="button" class="chat-welcome-question" data-question="{{ item.question }}">
+            {% if item.label %}<span class="chat-welcome-label">{{ item.label }}</span>{% endif %}
+            <span>{{ item.question }}</span>
+        </button>
+        {% endfor %}
+    </div>
+    <p class="chat-welcome-foot">
+        <button type="button" class="chat-welcome-more">{{ t('ui.chat.welcome_more') }}</button>
+        {% if welcome.demo and welcome.demo.ends_on %}<span>{{ entry.open_until(welcome.demo) }}</span>{% endif %}
+    </p>
+</section>

@@ -70,9 +70,13 @@
      class="flex-grow-1" style="overflow-y: auto;">
 
     <!-- Mensaje de bienvenida  -->
+    {% if welcome %}
+    {% include '_chat_welcome.html' %}
+    {% else %}
     <div class="answer-section">
          {{ t('ui.chat.welcome_message') }}
     </div>
+    {% endif %}
 </div>
 </div><!-- .chat-panel -->
 

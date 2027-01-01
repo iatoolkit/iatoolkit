@@ -1,0 +1,6 @@
+{# What a demo says of itself, the same before and after signing in. `demo` is
+   demo_entry(company), in common/demo_entry.py. #}
+{% macro title(demo) %}{{ t('ui.demo.title', name=demo.name) if demo.has_prospect else demo.name }}{% endmacro %}
+{% macro open_until(demo) %}
+{{- t('ui.demo.open_until', day=demo.ends_on.day, month=t('ui.demo.months').split()[demo.ends_on.month - 1], year=demo.ends_on.year) -}}
+{% endmacro %}

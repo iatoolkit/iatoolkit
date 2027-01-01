@@ -17,6 +17,12 @@
 <div class="container my-4 my-md-5">
     <div class="row start g-5">
         <div class="col-lg-7">
+            {% if demo %}
+            {% import '_demo_entry.html' as entry with context %}
+            <h1 class="home-title">{{ entry.title(demo) }}</h1>
+            <p class="lead">{{ t('ui.demo.home') }}</p>
+            {% if demo.ends_on %}<p class="text-secondary">{{ entry.open_until(demo) }}</p>{% endif %}
+            {% else %}
             <h1 class="home-title">
                 {% if lang == 'es' %}
                     Bienvenido a {{ branding.name }}
@@ -64,6 +70,7 @@
                     {% endif %}
                 </li>
             </ul>
+            {% endif %}
         </div>
 
         <div class="col-lg-5">

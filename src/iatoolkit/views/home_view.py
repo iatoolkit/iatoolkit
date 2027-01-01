@@ -5,6 +5,7 @@ from injector import inject
 from iatoolkit.services.profile_service import ProfileService
 from iatoolkit.services.branding_service import BrandingService
 from iatoolkit.services.i18n_service import I18nService
+from iatoolkit.common.demo_entry import demo_entry
 from iatoolkit.common.util import Utility
 import logging
 from iatoolkit.common.user_errors import unexpected_error_message
@@ -64,6 +65,7 @@ class HomeView(MethodView):
                     "home_hosted_default.html" if hosted else "home_default.html",
                     company_short_name=company_short_name,
                     company=company,
+                    demo=demo_entry(company),
                     branding=branding_data,
                     **login_context,
                 )

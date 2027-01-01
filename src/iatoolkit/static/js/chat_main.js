@@ -97,6 +97,13 @@ $(document).ready(function () {
         $('#send-button i').css('color', window.sendButtonColor);
 
 
+    // The welcome of an empty chat: a question is asked with one click.
+    $('#chat-container').on('click', '.chat-welcome-question', function () {
+        if (isRequestInProgress) return;
+        $('#question').val(this.dataset.question).trigger('input');
+        handleChatMessage();
+    }).on('click', '.chat-welcome-more', () => $('#open-help-button').trigger('click'));
+
     // Handles Enter key press to send a message
     const questionTextarea = $('#question');
     questionTextarea.data('placeholder', questionTextarea.attr('placeholder'));
@@ -151,6 +158,7 @@ const handleChatMessage = async function () {
         }
 
         const files = window.filePond.getFiles();
+        $('.chat-welcome').remove();
 
         if (agent) {
             displayAgentRun({

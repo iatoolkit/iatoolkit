@@ -534,7 +534,7 @@ class TestLoginView:
         )
         self.prompt_service.get_prompts.assert_called_once_with(self.company_short_name, user_identifier=ANY)
         self.branding_service.get_company_branding.assert_called_once()
-        self.config_service.get_configuration.assert_called_once()
+        self.config_service.get_configuration.assert_any_call(self.company_short_name, "onboarding_cards")
 
         # Ensure chat.html is rendered with expected context
         mock_rt.assert_called_once()
@@ -594,7 +594,7 @@ class TestLoginView:
         )
         self.prompt_service.get_prompts.assert_called_once_with(self.company_short_name, user_identifier=ANY)
         self.branding_service.get_company_branding.assert_called_once()
-        self.config_service.get_configuration.assert_called_once()
+        self.config_service.get_configuration.assert_any_call(self.company_short_name, "onboarding_cards")
 
         mock_rt.assert_called_once()
         assert mock_rt.call_args[0][0] == "chat.html"
