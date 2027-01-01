@@ -174,3 +174,23 @@ class TestGlobalLoginView:
         assert resp.status_code == 302
         assert resp.headers["Location"].startswith("/auth/login?")
         assert resp.headers["Location"] == "/auth/login?lang=es&next=/mcp/authorize"
+
+    @patch("iatoolkit.views.login_view.oauth_state_store", new_callable=_state_store_mock)
+    def test_a_failure_returns_to_the_page_that_asked_for_the_sign_in(self, mock_state_store):
+        self.client.get("/auth/login/google?lang=es&next=/portal&failure_next=/portal/login")
+        pending = mock_state_store.save.call_args.args[-1]
+        assert pending["failure_target"] == "/portal/login"
+
+        mock_state_store.peek.side_effect = _peek_from({"oauth-state": {"nonce": "n", **pending}})
+        self.auth_service.login_global_google_user.return_value = {"success": False, "message": "nope"}
+
+        resp = self.client.get("/auth/google/callback?state=oauth-state&code=auth-code")
+
+        assert resp.status_code == 302
+        assert resp.headers["Location"].endswith("/portal/login")
+
+    @patch("iatoolkit.views.login_view.oauth_state_store", new_callable=_state_store_mock)
+    def test_a_failure_never_leaves_the_site(self, mock_state_store):
+        self.client.get("/auth/login/google?failure_next=https://evil.example/login")
+
+        assert "failure_target" not in mock_state_store.save.call_args.args[-1]

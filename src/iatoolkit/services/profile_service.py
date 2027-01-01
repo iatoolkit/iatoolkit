@@ -337,6 +337,25 @@ class ProfileService:
     def clear_global_identity(self):
         SessionManager.remove(self.GLOBAL_IDENTITY_SESSION_KEY)
 
+    def enter_company(self, company_short_name: str, user_identifier: str) -> dict:
+        """
+        Opens a company session for somebody the company-less login already identified.
+        The caller answers for that: nothing here checks who is asking, only that the
+        person belongs to the company and that it is open.
+        """
+        try:
+            user = self.profile_repo.get_user_by_email(user_identifier)
+            company = self.profile_repo.get_company_by_short_name(company_short_name)
+            if not user or not company or company not in user.companies:
+                return {'success': False, 'reason_code': 'NOT_A_MEMBER',
+                        'message': self.i18n_service.t('errors.services.user_not_authorized')}
+            user_role = self.profile_repo.get_user_role_in_company(company.id, user.id)
+            return self._build_session_user_profile(user, company, user_role)
+        except Exception as e:
+            self._safe_rollback()
+            return {'success': False, 'message': unexpected_error_message(
+                self.i18n_service, e, where="profile_service.enter_company")}
+
     def login(self, company_short_name: str, email: str, password: str) -> dict:
         try:
             user, error = self._check_local_credentials(email, password)

@@ -327,6 +327,7 @@ class GoogleLoginCallbackView(BaseLoginView):
     def _finish_global_login(self, state, code, oauth_error, pending_state):
         current_lang = pending_state.get('lang') or 'en'
         next_target = _normalize_safe_next_target(pending_state.get('next_target'))
+        failure_target = _normalize_safe_next_target(pending_state.get('failure_target'))
 
         oauth_state_store.discard(GOOGLE_STATE_NAMESPACE, state)
 
@@ -337,7 +338,7 @@ class GoogleLoginCallbackView(BaseLoginView):
                 bool(code),
             )
             flash(self.i18n_service.t('errors.auth.google_login_failed'), 'error')
-            return redirect(url_for('global_login', lang=current_lang, next=next_target))
+            return _global_failure_redirect(current_lang, next_target, failure_target)
 
         auth_response = self.auth_service.login_global_google_user(
             code=code,
@@ -347,9 +348,16 @@ class GoogleLoginCallbackView(BaseLoginView):
         )
         if not auth_response.get('success'):
             flash(auth_response.get('message') or self.i18n_service.t('errors.auth.google_login_failed'), 'error')
-            return redirect(url_for('global_login', lang=current_lang, next=next_target))
+            return _global_failure_redirect(current_lang, next_target, failure_target)
 
         return redirect(_global_login_destination(next_target, current_lang))
+
+
+def _global_failure_redirect(lang: str, next_target: str | None, failure_target: str | None):
+    """Where a company-less sign-in that failed goes: the page that asked for it, else its own."""
+    if failure_target:
+        return redirect(urljoin(request.url_root, failure_target.lstrip('/')))
+    return redirect(url_for('global_login', lang=lang, next=next_target))
 
 
 def _global_login_destination(next_target: str | None, lang: str) -> str:
@@ -408,10 +416,11 @@ class GlobalGoogleLoginStartView(MethodView):
     def get(self):
         current_lang = request.args.get('lang') or 'en'
         next_target = _normalize_safe_next_target(request.args.get('next'))
+        failure_target = _normalize_safe_next_target(request.args.get('failure_next'))
 
         if not self.google_auth_client.is_enabled():
             flash(self.i18n_service.t('errors.auth.google_login_not_available'), 'error')
-            return redirect(url_for('global_login', lang=current_lang, next=next_target))
+            return _global_failure_redirect(current_lang, next_target, failure_target)
 
         state = secrets.token_urlsafe(24)
         nonce = secrets.token_urlsafe(24)
@@ -422,6 +431,8 @@ class GlobalGoogleLoginStartView(MethodView):
         }
         if next_target:
             pending_state['next_target'] = next_target
+        if failure_target:
+            pending_state['failure_target'] = failure_target
         oauth_state_store.save(GOOGLE_STATE_NAMESPACE, state, pending_state)
 
         try:
@@ -432,7 +443,7 @@ class GlobalGoogleLoginStartView(MethodView):
             )
         except Exception:
             flash(self.i18n_service.t('errors.auth.google_login_failed'), 'error')
-            return redirect(url_for('global_login', lang=current_lang, next=next_target))
+            return _global_failure_redirect(current_lang, next_target, failure_target)
 
         return oauth_state_store.with_binding_cookie(redirect(authorization_url))
 
