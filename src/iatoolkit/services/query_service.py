@@ -44,6 +44,32 @@ class HistoryHandle:
     conversation_id: str | None = None
 
 
+class _TurnStages:
+    """Logs the stages of a turn once it is taking long, with the time since it started."""
+
+    def __init__(self, company_short_name: str, prompt_name: str | None, task_id: int | None, threshold_ms: int):
+        self.company_short_name = company_short_name
+        self.prompt_name = prompt_name
+        self.task_id = task_id
+        self.threshold_ms = threshold_ms
+        self.request_source: str | None = None
+        self.started_at = time.time()
+
+    def log(self, stage_name: str):
+        elapsed_ms = int(round((time.time() - self.started_at) * 1000))
+        if elapsed_ms < self.threshold_ms:
+            return
+        logging.debug(
+            "llm_query stage company=%s prompt=%s stage=%s elapsed_ms=%s task_id=%s source=%s",
+            self.company_short_name,
+            self.prompt_name or "-",
+            stage_name,
+            elapsed_ms,
+            self.task_id if self.task_id is not None else "-",
+            self.request_source or "-",
+        )
+
+
 class QueryService:
     _tool_selector_hook: Callable | None = None
     SQL_TOOL_NAME = "iat_sql_query"
@@ -1734,35 +1760,19 @@ class QueryService:
                         conversation=None,
                         instruction: str | None = None,
                         ) -> dict:
+        stages = _TurnStages(company_short_name, prompt_name, task_id, self._STAGE_LOG_THRESHOLD_MS)
         try:
-            stage_started_at = time.time()
             execution_trace = self.build_execution_trace(
                 prompt_name=prompt_name,
                 client_data=client_data,
                 input_files=input_files,
             )
-            request_source = None
-
             logging.debug(
                 "llm_query entered company=%s prompt=%s task_id=%s",
                 company_short_name,
                 prompt_name or "-",
                 task_id if task_id is not None else "-",
             )
-
-            def log_stage(stage_name: str):
-                elapsed_ms = int(round((time.time() - stage_started_at) * 1000))
-                if elapsed_ms < self._STAGE_LOG_THRESHOLD_MS:
-                    return
-                logging.debug(
-                    "llm_query stage company=%s prompt=%s stage=%s elapsed_ms=%s task_id=%s source=%s",
-                    company_short_name,
-                    prompt_name or "-",
-                    stage_name,
-                    elapsed_ms,
-                    task_id if task_id is not None else "-",
-                    request_source or "-",
-                )
 
             company = self.profile_repo.get_company_by_short_name(short_name=company_short_name)
             logging.debug(
@@ -1771,24 +1781,14 @@ class QueryService:
                 prompt_name or "-",
                 bool(company),
             )
-            if not company:
-                return {"error": True,
-                        "error_message": self.i18n_service.t('errors.company_not_found',
-                                                             company_short_name=company_short_name)}
-
-            if not prompt_name and not question:
-                return {"error": True,
-                        "error_message": self.i18n_service.t('services.start_query')}
-
-            # Using an agent is a level-1 permission over it (BL-010, Fase 1): the chat,
-            # the API and MCP all run through here.
-            if prompt_name and not access.can(company_short_name, user_identifier, access.USE, "agent", prompt_name):
-                return {"error": True, "status_code": 403,
-                        "error_message": self.i18n_service.t('errors.access.agent_denied', prompt_name=prompt_name)}
+            error_response = self._check_turn_request(
+                company, company_short_name, user_identifier, prompt_name, question)
+            if error_response:
+                return error_response
 
             # output contract
             prompt_output_contract = self._resolve_prompt_output_contract(company, prompt_name)
-            log_stage("prompt_output_contract")
+            stages.log("prompt_output_contract")
 
             # A decision agent (BL-008) does not talk to an LLM: its template renders
             # the case and a decision model answers its questions. Every entry point
@@ -1811,70 +1811,31 @@ class QueryService:
                 client_data=client_data,
                 prompt_output_contract=prompt_output_contract,
             )
+            is_agent_execution = self._is_agentic_execution(prompt_output_contract) and not is_agent_session_execution
             effective_model = self._resolve_model(company_short_name, model, prompt_output_contract)
-            # Using a model is a level-1 permission over it (BL-010, Fase 2).
-            if effective_model and not access.can(company_short_name, user_identifier, access.USE, "model",
-                                                  effective_model):
-                return {"error": True, "status_code": 403,
-                        "error_message": self.i18n_service.t('errors.access.model_denied', model=effective_model)}
-            if effective_model and is_decision_model(
-                self.configuration_service.get_llm_model_config(company_short_name, effective_model)
-            ):
-                return {"error": True,
-                        "error_message": f"Model '{effective_model}' is a decision model: it only runs decision agents."}
+            error_response = self._check_turn_model(company_short_name, user_identifier, effective_model)
+            if error_response:
+                return error_response
             output_schema = self._build_output_text_schema_payload(
                 company_short_name,
                 effective_model,
                 prompt_output_contract,
             )
-            log_stage("output_contract_and_model")
+            stages.log("output_contract_and_model")
 
             # attachment policy
             provider = self._get_provider(company_short_name, effective_model)
             prompt_output_contract["provider"] = provider
-            effective_attachment_policy = self._resolve_effective_attachment_policy(
+            attachment_plan = self._build_turn_attachment_plan(
                 company_short_name=company_short_name,
-                prompt_output_contract=prompt_output_contract,
                 prompt_name=prompt_name,
+                provider=provider,
+                effective_model=effective_model,
+                files=files,
+                prompt_output_contract=prompt_output_contract,
+                task_id=task_id,
+                stages=stages,
             )
-
-            attachment_plan = {
-                "files_for_context": files or [],
-                "native_attachments": [],
-                "errors": [],
-                "policy": effective_attachment_policy,
-                "capabilities": {},
-                "stats": {
-                    "total_files": len(files or []),
-                    "native_sent_count": 0,
-                    "extract_candidates": len(files or []),
-                    "fallback_to_extract": 0,
-                    "errors": 0,
-                },
-            }
-            if self.attachment_policy_service:
-                attachment_plan = self.attachment_policy_service.build_attachment_plan(
-                    company_short_name=company_short_name,
-                    provider=provider,
-                    files=files or [],
-                    policy=effective_attachment_policy,
-                    model=effective_model,
-                )
-            log_stage("attachment_plan")
-
-            logging.debug(
-                "Attachment plan task=%s prompt='%s' provider=%s policy=%s total_files=%s files_for_context=%s native_attachments=%s native_names=%s context_names=%s",
-                task_id if task_id is not None else "-",
-                prompt_name or "-",
-                provider,
-                attachment_plan.get("policy", {}),
-                attachment_plan.get("stats", {}).get("total_files"),
-                len(attachment_plan.get("files_for_context", []) or []),
-                len(attachment_plan.get("native_attachments", []) or []),
-                [str(item.get("name") or item.get("filename") or "").strip() for item in (attachment_plan.get("native_attachments", []) or [])],
-                [str(item.get("filename") or item.get("name") or "").strip() for item in (attachment_plan.get("files_for_context", []) or [])],
-            )
-
             if attachment_plan.get("errors"):
                 attachment_errors = "; ".join(attachment_plan["errors"])
                 logging.warning(
@@ -1900,7 +1861,7 @@ class QueryService:
             if instruction and not is_agent_session_execution:
                 user_turn_prompt, effective_question = self._add_instruction(
                     user_turn_prompt, effective_question, instruction)
-            log_stage("build_user_turn_prompt")
+            stages.log("build_user_turn_prompt")
 
             if prompt_output_contract.get("schema") and (
                 not output_schema or provider in ("gemini", "openai_compatible")
@@ -1910,35 +1871,16 @@ class QueryService:
                     contract=prompt_output_contract,
                 )
 
-            is_agent_execution = self._is_agentic_execution(prompt_output_contract) and not is_agent_session_execution
-
-            # get the tools availables for this company
-            tools = self.tool_service.get_tools_for_llm(company, user_identifier=user_identifier)
-            log_stage("load_tools")
-            tools, tool_router_metrics = self._apply_prompt_tool_policy(
+            tools, tool_router_metrics, user_turn_prompt = self._resolve_turn_tools(
+                company=company,
                 company_short_name=company_short_name,
+                user_identifier=user_identifier,
                 prompt_output_contract=prompt_output_contract,
-                tools=tools,
-                include_forced_tools=not is_agent_execution,
+                is_agent_execution=is_agent_execution,
+                effective_question=effective_question,
+                user_turn_prompt=user_turn_prompt,
+                stages=stages,
             )
-            log_stage("apply_prompt_tool_policy")
-            if tool_router_metrics is None:
-                tools, tool_router_metrics = self._select_tools_for_llm_with_metrics(
-                    company_short_name=company_short_name,
-                    company=company,
-                    user_identifier=user_identifier,
-                    question=effective_question,
-                    tools=tools,
-                )
-                log_stage("tool_router")
-            else:
-                user_turn_prompt = self._append_effective_tools_instruction(
-                    user_turn_prompt,
-                    tools,
-                    explicit_only=True,
-                )
-                log_stage("append_effective_tools_instruction")
-
             context_as_system = self._sends_context_as_system(company_short_name)
 
             # --- History Management (Strategy Pattern) ---
@@ -1962,15 +1904,14 @@ class QueryService:
                 )
                 if error_response:
                     return error_response
-                log_stage("ensure_valid_history")
+                stages.log("ensure_valid_history")
 
             memory_lookup_decision = self.memory_lookup_policy_service.resolve(
                 question=effective_question,
                 tools=tools,
                 tool_router_metrics=tool_router_metrics,
             )
-            log_stage("memory_lookup_policy")
-            tool_choice_override = memory_lookup_decision.tool_choice_override
+            stages.log("memory_lookup_policy")
             user_turn_prompt = self._append_memory_search_instruction(
                 user_turn_prompt,
                 memory_lookup_decision.should_suggest_memory_search,
@@ -1981,38 +1922,18 @@ class QueryService:
                 if validation_error:
                     return {"error": True, "error_message": validation_error}
 
-                try:
-                    agent_system_context, _, selected_system_prompt_keys = (
-                        self.context_builder.build_agent_system_context(
-                            company_short_name=company_short_name,
-                            user_identifier=user_identifier,
-                            prompt_name=prompt_name,
-                            enabled_tools=tools,
-                            prompt_output_contract=prompt_output_contract,
-                            query_text=effective_question,
-                        )
-                    )
-                except Exception as e:
-                    logging.debug(
-                        "Could not resolve agent runtime context for telemetry (company='%s'): %s",
-                        company_short_name,
-                        e,
-                    )
-                    agent_system_context = ""
-                    selected_system_prompt_keys = []
-                if context_as_system and agent_system_context:
-                    history_handle.request_params = {
-                        "context_history": [{"role": "system", "content": agent_system_context}]
-                    }
-                else:
-                    user_turn_prompt = self._prepend_agent_runtime_context(
-                        user_turn_prompt,
-                        agent_system_context,
-                    )
-                selected_system_prompt_keys = self._normalize_selected_system_prompt_keys(
-                    selected_system_prompt_keys
+                user_turn_prompt, selected_system_prompt_keys = self._add_agent_context(
+                    company_short_name=company_short_name,
+                    user_identifier=user_identifier,
+                    prompt_name=prompt_name,
+                    tools=tools,
+                    prompt_output_contract=prompt_output_contract,
+                    effective_question=effective_question,
+                    user_turn_prompt=user_turn_prompt,
+                    history_handle=history_handle,
+                    context_as_system=context_as_system,
                 )
-                log_stage("build_agent_system_context")
+                stages.log("build_agent_system_context")
             else:
                 if context_as_system:
                     history_handle.request_params = {
@@ -2021,42 +1942,9 @@ class QueryService:
                             history_handle.request_params.get("context_history")
                         ),
                     }
-                selected_system_prompt_keys = []
-                try:
-                    selected_system_prompt_keys = self._normalize_selected_system_prompt_keys(
-                        self.session_context.get_selected_system_prompt_keys(
-                            company_short_name,
-                            user_identifier,
-                        )
-                    )
-                except Exception as e:
-                    logging.debug(
-                        "Could not read selected system prompt keys from session telemetry cache (company='%s'): %s",
-                        company_short_name,
-                        e,
-                    )
-
-                if not selected_system_prompt_keys:
-                    try:
-                        selected_system_prompt_keys = self._normalize_selected_system_prompt_keys(
-                            self.context_builder.get_selected_system_prompt_keys(
-                                company,
-                                query_text=effective_question,
-                            )
-                        )
-                        self.session_context.save_selected_system_prompt_keys(
-                            company_short_name,
-                            user_identifier,
-                            selected_system_prompt_keys,
-                        )
-                    except Exception as e:
-                        logging.debug(
-                            "Could not resolve selected system prompt keys for telemetry (company='%s'): %s",
-                            company_short_name,
-                            e,
-                        )
-                        selected_system_prompt_keys = []
-                log_stage("resolve_system_prompt_keys")
+                selected_system_prompt_keys = self._chat_system_prompt_keys(
+                    company, company_short_name, user_identifier, effective_question)
+                stages.log("resolve_system_prompt_keys")
 
             if selected_system_prompt_keys:
                 tool_router_metrics = dict(tool_router_metrics or {})
@@ -2076,52 +1964,20 @@ class QueryService:
             text_payload.update(text_overrides or {})
             request_metadata = self._resolve_prompt_request_metadata(prompt_output_contract)
 
-            safe_client_data = client_data if isinstance(client_data, dict) else {}
-            execution_metadata = {"tool_router": tool_router_metrics}
-            if context_as_system:
-                execution_metadata["system_context_role"] = "system"
-            request_source = str(safe_client_data.get("source") or "").strip().lower() or None
-            if request_source:
-                execution_metadata["request_source"] = request_source
-            communication_context = safe_client_data.get("_communication")
-            communication_channel = ""
-            if isinstance(communication_context, dict):
-                communication_channel = str(communication_context.get("channel") or "").strip().lower()
-            delivery_channel = str(safe_client_data.get("channel") or communication_channel or "").strip().lower() or None
-            if delivery_channel:
-                execution_metadata["delivery_channel"] = delivery_channel
-            if memory_lookup_decision.reason:
-                execution_metadata["tool_policy"] = {
-                    "tool_choice_override": tool_choice_override,
-                    "should_suggest_memory_search": memory_lookup_decision.should_suggest_memory_search,
-                    "reason": memory_lookup_decision.reason,
-                }
-                if memory_lookup_decision.confidence is not None:
-                    execution_metadata["tool_policy"]["confidence"] = memory_lookup_decision.confidence
-                if memory_lookup_decision.metadata:
-                    execution_metadata["tool_policy"]["metadata"] = memory_lookup_decision.metadata
-            if prompt_output_contract.get("schema"):
-                execution_metadata["structured_output"] = {
-                    "enabled": True,
-                    "schema_mode": prompt_output_contract.get("schema_mode", "best_effort"),
-                    "response_mode": prompt_output_contract.get("response_mode", "chat_compatible"),
-                    "provider": provider,
-                }
-            if (
-                request_options_metadata.get("requested")
-                or request_options_metadata.get("applied")
-                or request_options_metadata.get("ignored")
-                or request_options_metadata.get("store_forced_reason")
-            ):
-                execution_metadata["llm_request_options"] = request_options_metadata
-            if request_metadata:
-                execution_metadata["request_metadata"] = request_metadata
-            execution_metadata["attachments"] = {
-                "policy": attachment_plan.get("policy", {}),
-                "stats": attachment_plan.get("stats", {}),
-                "provider": provider,
-                "company_defaults": self._resolve_company_attachment_defaults(company_short_name, prompt_name=prompt_name),
-            }
+            execution_metadata = self._build_execution_metadata(
+                company_short_name=company_short_name,
+                prompt_name=prompt_name,
+                provider=provider,
+                client_data=client_data,
+                tool_router_metrics=tool_router_metrics,
+                context_as_system=context_as_system,
+                memory_lookup_decision=memory_lookup_decision,
+                prompt_output_contract=prompt_output_contract,
+                request_options_metadata=request_options_metadata,
+                request_metadata=request_metadata,
+                attachment_plan=attachment_plan,
+            )
+            stages.request_source = execution_metadata.get("request_source")
             telemetry_request = self._resolve_telemetry_request(
                 company_short_name=company_short_name,
                 user_identifier=user_identifier,
@@ -2132,7 +1988,7 @@ class QueryService:
                 execution_metadata=execution_metadata,
                 request_metadata=request_metadata,
             )
-            log_stage("prepare_invoke")
+            stages.log("prepare_invoke")
 
             response, history_handle = self._invoke_llm_with_history(
                 company=company,
@@ -2143,7 +1999,7 @@ class QueryService:
                 effective_question=effective_question,
                 user_turn_prompt=user_turn_prompt,
                 tools=tools,
-                tool_choice_override=tool_choice_override,
+                tool_choice_override=memory_lookup_decision.tool_choice_override,
                 text_payload=text_payload,
                 reasoning=reasoning_overrides,
                 images=images,
@@ -2157,7 +2013,7 @@ class QueryService:
                 execution_trace=execution_trace,
                 **({"event_sink": event_sink} if event_sink is not None else {}),
             )
-            log_stage("invoke_with_history_recovery")
+            stages.log("invoke_with_history_recovery")
 
             if not response.get('valid_response'):
                 response['error'] = True
@@ -2179,6 +2035,249 @@ class QueryService:
         except Exception as e:
             logging.exception(e)
             return {'error': True, "error_message": f"{str(e)}"}
+
+    def _check_turn_request(self, company, company_short_name: str, user_identifier: str,
+                            prompt_name: str | None, question: str) -> dict | None:
+        """The error that stops the turn before anything is prepared, or None."""
+        if not company:
+            return {"error": True,
+                    "error_message": self.i18n_service.t('errors.company_not_found',
+                                                         company_short_name=company_short_name)}
+
+        if not prompt_name and not question:
+            return {"error": True,
+                    "error_message": self.i18n_service.t('services.start_query')}
+
+        # Using an agent is a level-1 permission over it (BL-010, Fase 1): the chat,
+        # the API and MCP all run through here.
+        if prompt_name and not access.can(company_short_name, user_identifier, access.USE, "agent", prompt_name):
+            return {"error": True, "status_code": 403,
+                    "error_message": self.i18n_service.t('errors.access.agent_denied', prompt_name=prompt_name)}
+        return None
+
+    def _check_turn_model(self, company_short_name: str, user_identifier: str,
+                          effective_model: str | None) -> dict | None:
+        """The error of a model this person, or this kind of turn, cannot use; or None."""
+        # Using a model is a level-1 permission over it (BL-010, Fase 2).
+        if effective_model and not access.can(company_short_name, user_identifier, access.USE, "model",
+                                              effective_model):
+            return {"error": True, "status_code": 403,
+                    "error_message": self.i18n_service.t('errors.access.model_denied', model=effective_model)}
+        if effective_model and is_decision_model(
+            self.configuration_service.get_llm_model_config(company_short_name, effective_model)
+        ):
+            return {"error": True,
+                    "error_message": f"Model '{effective_model}' is a decision model: it only runs decision agents."}
+        return None
+
+    def _build_turn_attachment_plan(self, *, company_short_name: str, prompt_name: str | None, provider: str,
+                                    effective_model: str, files: list | None, prompt_output_contract: dict,
+                                    task_id: int | None, stages: "_TurnStages") -> dict:
+        """Which files go to the model as they are and which as extracted text."""
+        policy = self._resolve_effective_attachment_policy(
+            company_short_name=company_short_name,
+            prompt_output_contract=prompt_output_contract,
+            prompt_name=prompt_name,
+        )
+        attachment_plan = {
+            "files_for_context": files or [],
+            "native_attachments": [],
+            "errors": [],
+            "policy": policy,
+            "capabilities": {},
+            "stats": {
+                "total_files": len(files or []),
+                "native_sent_count": 0,
+                "extract_candidates": len(files or []),
+                "fallback_to_extract": 0,
+                "errors": 0,
+            },
+        }
+        if self.attachment_policy_service:
+            attachment_plan = self.attachment_policy_service.build_attachment_plan(
+                company_short_name=company_short_name,
+                provider=provider,
+                files=files or [],
+                policy=policy,
+                model=effective_model,
+            )
+        stages.log("attachment_plan")
+
+        logging.debug(
+            "Attachment plan task=%s prompt='%s' provider=%s policy=%s total_files=%s files_for_context=%s native_attachments=%s native_names=%s context_names=%s",
+            task_id if task_id is not None else "-",
+            prompt_name or "-",
+            provider,
+            attachment_plan.get("policy", {}),
+            attachment_plan.get("stats", {}).get("total_files"),
+            len(attachment_plan.get("files_for_context", []) or []),
+            len(attachment_plan.get("native_attachments", []) or []),
+            [str(item.get("name") or item.get("filename") or "").strip() for item in (attachment_plan.get("native_attachments", []) or [])],
+            [str(item.get("filename") or item.get("name") or "").strip() for item in (attachment_plan.get("files_for_context", []) or [])],
+        )
+        return attachment_plan
+
+    def _resolve_turn_tools(self, *, company, company_short_name: str, user_identifier: str,
+                            prompt_output_contract: dict, is_agent_execution: bool, effective_question: str,
+                            user_turn_prompt: str, stages: "_TurnStages") -> tuple[list, dict | None, str]:
+        """(tools, metrics of their selection, the prompt with what it must say about them)."""
+        # get the tools availables for this company
+        tools = self.tool_service.get_tools_for_llm(company, user_identifier=user_identifier)
+        stages.log("load_tools")
+        tools, tool_router_metrics = self._apply_prompt_tool_policy(
+            company_short_name=company_short_name,
+            prompt_output_contract=prompt_output_contract,
+            tools=tools,
+            include_forced_tools=not is_agent_execution,
+        )
+        stages.log("apply_prompt_tool_policy")
+        if tool_router_metrics is None:
+            tools, tool_router_metrics = self._select_tools_for_llm_with_metrics(
+                company_short_name=company_short_name,
+                company=company,
+                user_identifier=user_identifier,
+                question=effective_question,
+                tools=tools,
+            )
+            stages.log("tool_router")
+        else:
+            user_turn_prompt = self._append_effective_tools_instruction(
+                user_turn_prompt,
+                tools,
+                explicit_only=True,
+            )
+            stages.log("append_effective_tools_instruction")
+        return tools, tool_router_metrics, user_turn_prompt
+
+    def _add_agent_context(self, *, company_short_name: str, user_identifier: str, prompt_name: str | None,
+                           tools: list, prompt_output_contract: dict, effective_question: str,
+                           user_turn_prompt: str, history_handle: HistoryHandle,
+                           context_as_system: bool) -> tuple[str, list[str]]:
+        """Adds the agent's context to the turn: (prompt, selected system prompt keys)."""
+        try:
+            agent_system_context, _, selected_system_prompt_keys = (
+                self.context_builder.build_agent_system_context(
+                    company_short_name=company_short_name,
+                    user_identifier=user_identifier,
+                    prompt_name=prompt_name,
+                    enabled_tools=tools,
+                    prompt_output_contract=prompt_output_contract,
+                    query_text=effective_question,
+                )
+            )
+        except Exception as e:
+            logging.debug(
+                "Could not resolve agent runtime context for telemetry (company='%s'): %s",
+                company_short_name,
+                e,
+            )
+            agent_system_context = ""
+            selected_system_prompt_keys = []
+        if context_as_system and agent_system_context:
+            history_handle.request_params = {
+                "context_history": [{"role": "system", "content": agent_system_context}]
+            }
+        else:
+            user_turn_prompt = self._prepend_agent_runtime_context(
+                user_turn_prompt,
+                agent_system_context,
+            )
+        return user_turn_prompt, self._normalize_selected_system_prompt_keys(selected_system_prompt_keys)
+
+    def _chat_system_prompt_keys(self, company, company_short_name: str, user_identifier: str,
+                                 effective_question: str) -> list[str]:
+        """The system prompts behind the chat's context, for the stats; never stops the turn."""
+        selected_system_prompt_keys = []
+        try:
+            selected_system_prompt_keys = self._normalize_selected_system_prompt_keys(
+                self.session_context.get_selected_system_prompt_keys(
+                    company_short_name,
+                    user_identifier,
+                )
+            )
+        except Exception as e:
+            logging.debug(
+                "Could not read selected system prompt keys from session telemetry cache (company='%s'): %s",
+                company_short_name,
+                e,
+            )
+        if selected_system_prompt_keys:
+            return selected_system_prompt_keys
+
+        try:
+            selected_system_prompt_keys = self._normalize_selected_system_prompt_keys(
+                self.context_builder.get_selected_system_prompt_keys(
+                    company,
+                    query_text=effective_question,
+                )
+            )
+            self.session_context.save_selected_system_prompt_keys(
+                company_short_name,
+                user_identifier,
+                selected_system_prompt_keys,
+            )
+            return selected_system_prompt_keys
+        except Exception as e:
+            logging.debug(
+                "Could not resolve selected system prompt keys for telemetry (company='%s'): %s",
+                company_short_name,
+                e,
+            )
+            return []
+
+    def _build_execution_metadata(self, *, company_short_name: str, prompt_name: str | None, provider: str,
+                                  client_data: dict | None, tool_router_metrics: dict | None,
+                                  context_as_system: bool, memory_lookup_decision, prompt_output_contract: dict,
+                                  request_options_metadata: dict, request_metadata: dict | None,
+                                  attachment_plan: dict) -> dict:
+        """How the turn was resolved, kept in the query's stats."""
+        safe_client_data = client_data if isinstance(client_data, dict) else {}
+        execution_metadata = {"tool_router": tool_router_metrics}
+        if context_as_system:
+            execution_metadata["system_context_role"] = "system"
+        request_source = str(safe_client_data.get("source") or "").strip().lower() or None
+        if request_source:
+            execution_metadata["request_source"] = request_source
+        communication_context = safe_client_data.get("_communication")
+        communication_channel = ""
+        if isinstance(communication_context, dict):
+            communication_channel = str(communication_context.get("channel") or "").strip().lower()
+        delivery_channel = str(safe_client_data.get("channel") or communication_channel or "").strip().lower() or None
+        if delivery_channel:
+            execution_metadata["delivery_channel"] = delivery_channel
+        if memory_lookup_decision.reason:
+            execution_metadata["tool_policy"] = {
+                "tool_choice_override": memory_lookup_decision.tool_choice_override,
+                "should_suggest_memory_search": memory_lookup_decision.should_suggest_memory_search,
+                "reason": memory_lookup_decision.reason,
+            }
+            if memory_lookup_decision.confidence is not None:
+                execution_metadata["tool_policy"]["confidence"] = memory_lookup_decision.confidence
+            if memory_lookup_decision.metadata:
+                execution_metadata["tool_policy"]["metadata"] = memory_lookup_decision.metadata
+        if prompt_output_contract.get("schema"):
+            execution_metadata["structured_output"] = {
+                "enabled": True,
+                "schema_mode": prompt_output_contract.get("schema_mode", "best_effort"),
+                "response_mode": prompt_output_contract.get("response_mode", "chat_compatible"),
+                "provider": provider,
+            }
+        if (
+            request_options_metadata.get("requested")
+            or request_options_metadata.get("applied")
+            or request_options_metadata.get("ignored")
+            or request_options_metadata.get("store_forced_reason")
+        ):
+            execution_metadata["llm_request_options"] = request_options_metadata
+        if request_metadata:
+            execution_metadata["request_metadata"] = request_metadata
+        execution_metadata["attachments"] = {
+            "policy": attachment_plan.get("policy", {}),
+            "stats": attachment_plan.get("stats", {}),
+            "provider": provider,
+            "company_defaults": self._resolve_company_attachment_defaults(company_short_name, prompt_name=prompt_name),
+        }
+        return execution_metadata
 
     def preview_prompt_context(self,
                                company_short_name: str,
