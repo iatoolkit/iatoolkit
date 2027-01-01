@@ -42,6 +42,12 @@ class MemorySession(UserSessionContextService):
     def get_context_tokens(self, company, user, model=None, conversation_id=None):
         return self._hash(company, user, model, conversation_id).get("context_tokens", 0)
 
+    def save_history_message_id(self, company, user, message_id, model=None, conversation_id=None):
+        self._hash(company, user, model, conversation_id)["history_message_id"] = int(message_id)
+
+    def get_history_message_id(self, company, user, model=None, conversation_id=None):
+        return self._hash(company, user, model, conversation_id).get("history_message_id")
+
     def acquire_lock(self, lock_key, expire_seconds):
         if lock_key in self.locks:
             return False
@@ -85,6 +91,18 @@ class TestSessionKeys:
 
         redis.expire.assert_called_once_with(f"session:{CO}/{USER}-{MODEL}/conv:{CONV}",
                                              UserSessionContextService.CONVERSATION_HISTORY_TTL_SECONDS)
+
+
+    def test_up_to_where_a_history_goes_is_kept_with_it(self):
+        session = UserSessionContextService()
+        where = {"model": MODEL, "conversation_id": CONV}
+        with patch("iatoolkit.services.user_session_context_service.RedisSessionManager") as redis:
+            session.save_history_message_id(CO, USER, 0, **where)
+            redis.hset.assert_called_once_with(f"session:{CO}/{USER}-{MODEL}/conv:{CONV}", "history_message_id", "0")
+            redis.hget.return_value = "0"
+            assert session.get_history_message_id(CO, USER, **where) == 0
+            redis.hget.return_value = None
+            assert session.get_history_message_id(CO, USER, **where) is None
 
 
 class TestConversationHistory:

@@ -536,6 +536,8 @@ def test_a_conversation_is_created_and_continued_end_to_end(env, tmp_path):
     conversations = ConversationService(ConversationRepo(db), FakeProfileRepo(Company(id=1, name="Acme",
                                                                                       short_name=COMPANY)))
     stack.query_service.conversation_service = conversations
+    # The fake history is always up to date: this test is about the conversation.
+    stack.query_service.session_context.get_history_message_id.return_value = 1_000_000
     try:
         event, first = turn(stack, {"question": "¿Cuántos registros hay?", "model": MODEL,
                                     "create_conversation": True})

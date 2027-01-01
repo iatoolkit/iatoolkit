@@ -3181,6 +3181,7 @@ errors:
     user_not_authorized: "Usuario no esta autorizado para esta empresa"
     account_not_verified: "Tu cuenta no ha sido verificada. Por favor, revisa tu correo."
     context_rebuild_failed: "No se pudo reconstruir el contexto de la empresa."
+    agent_context_failed: "No se pudo preparar el contexto del agente '{prompt_name}', por lo que no se ejecutó. Intenta de nuevo; si sigue fallando, avisa a tu administrador."
     cannot_read_excel: "No se pudo leer el archivo excel"
     cannot_read_csv: "No se pudo leer el archivo CSV"
 

@@ -264,6 +264,12 @@ class ConversationService:
         newest = self.conversation_repo.get_messages(conversation, limit=limit_messages, newest_first=True)
         return list(reversed(newest))
 
+    def messages_after(self, conversation: Conversation, message_id: int,
+                       limit_messages: int) -> list[ConversationMessage]:
+        """What was said after this message, oldest first: what a model that did
+        not take part in those turns is missing."""
+        return self.conversation_repo.get_messages_after(conversation, message_id, limit=limit_messages)
+
     # ------------------------------------------------------------------ display
     TOOL_CALL_META_KEYS = ("time", "result")
 

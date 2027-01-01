@@ -343,16 +343,44 @@ class HistoryManagerService:
         history = [base[0]]
         if summary and str(summary).strip():
             history.append(self.summary_message(summary))
+        history.extend(self._text_messages(turns))
+        self.session_context.save_context_history(company_short_name, user_identifier, history,
+                                                  model=model, **_conversation_kw(conversation_id))
+        return True
+
+    def append_missed_turns(self, company_short_name: str, user_identifier: str, model: Optional[str],
+                            conversation_id: str, turns: list):
+        """Adds to this model's history what the conversation said without it
+        (another model answered, or an agent ran), as text. What it already had
+        stays as it was, tool results included."""
+        missed = self._text_messages(turns)
+        if not missed:
+            return
+        lock_key = self.history_lock_key(company_short_name, user_identifier, model, conversation_id)
+        locked = self.acquire_history_lock(lock_key, wait_seconds=self.HISTORY_LOCK_WAIT_SECONDS)
+        try:
+            history = self.session_context.get_context_history(
+                company_short_name, user_identifier, model=model, **_conversation_kw(conversation_id)) or []
+            history.extend(missed)
+            self._trim_old_tool_outputs(history)
+            self._cap_stored_history(company_short_name, model, history)
+            self.session_context.save_context_history(company_short_name, user_identifier, history,
+                                                      model=model, **_conversation_kw(conversation_id))
+        finally:
+            if locked:
+                self.release_history_lock(lock_key)
+
+    @staticmethod
+    def _text_messages(turns: Optional[list]) -> list[dict]:
+        messages = []
         for message in turns or []:
             if not isinstance(message, dict):
                 continue
             role = message.get("role")
             content = str(message.get("content") or "").strip()
             if role in ("user", "assistant") and content:
-                history.append({"role": role, "content": content})
-        self.session_context.save_context_history(company_short_name, user_identifier, history,
-                                                  model=model, **_conversation_kw(conversation_id))
-        return True
+                messages.append({"role": role, "content": content})
+        return messages
 
     def acquire_history_lock(self, lock_key: str, wait_seconds: float = 0.0) -> bool:
         deadline = time.monotonic() + max(wait_seconds, 0.0)

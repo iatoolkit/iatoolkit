@@ -3162,6 +3162,7 @@ errors:
     user_not_authorized: "user is not authorized for this company"
     account_not_verified: "Your account has not been verified. Please check your email."
     context_rebuild_failed: "Company context rebuild failed."
+    agent_context_failed: "The context of agent '{prompt_name}' could not be prepared, so it was not run. Try again; if it keeps failing, tell your administrator."
     cannot_read_excel: "Cannot read Excel file"
     cannot_read_csv: "Cannot read CSV file"
 
