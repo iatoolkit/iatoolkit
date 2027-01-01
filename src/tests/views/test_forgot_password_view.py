@@ -97,7 +97,8 @@ class TestForgotPasswordView:
             'forgot_password.html',
             company_short_name='test_company',
             branding=self.branding_service.get_company_branding.return_value,
-            lang = 'en'
+            lang = 'en',
+            next=None
         )
 
     @patch("iatoolkit.views.forgot_password_view.render_template")
@@ -117,6 +118,7 @@ class TestForgotPasswordView:
             'forgot_password.html',
             company_short_name='test_company',
             branding=self.branding_service.get_company_branding.return_value,
+            next=None,
             form_data={"email": test_email}
         )
 
@@ -138,6 +140,18 @@ class TestForgotPasswordView:
                 assert response.status_code == 302
                 assert response.location == expected_redirect_url
 
+
+    @pytest.mark.parametrize("asked, where", [
+        ("/portal/login", "/portal/login"), ("https://other.example/x", None), ("//other.example", None)])
+    def test_it_goes_back_to_the_sign_in_page_it_came_from(self, asked, where):
+        self.profile_service.forgot_password.return_value = {"message": "link sent"}
+        response = self.client.post("/test_company/forgot_password",
+                                    data={"email": "user@example.com", "next": asked})
+        reset_url = self.profile_service.forgot_password.call_args.kwargs["reset_url"]
+        if where:
+            assert response.location == where and reset_url.endswith("?next=/portal/login")
+        else:
+            assert response.location == "/test_company/home.html?lang=en" and "next" not in reset_url
 
     @patch("iatoolkit.views.forgot_password_view.render_template")
     def test_post_unexpected_error(self, mock_render_template):
