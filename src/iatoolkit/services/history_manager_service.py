@@ -162,6 +162,9 @@ class HistoryManagerService:
                                 ignore_history: bool = False) -> bool:
         """
         Populates the request_params within the HistoryHandle.
+
+        The history goes without the current turn: the caller sends that one
+        itself, as the input of the call. Here it only counts toward the budget.
         Returns True if a rebuild is needed, False otherwise.
         """
         model = getattr(handle, "model", None)
@@ -182,10 +185,10 @@ class HistoryManagerService:
             # Keep only the prepared context
             context_history = [context_history[0]]
 
-        # Append the current user turn to the context sent to the API
+        # The current turn takes room too: trim with it, then take it out.
         context_history.append({"role": "user", "content": user_turn_prompt})
-
         self._trim_context_history(context_history, budget)
+        context_history.pop()
 
         handle.request_params = {'context_history': context_history}
         return False

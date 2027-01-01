@@ -258,8 +258,10 @@ class ModelRegistry:
         Resolve provider/model defaults and merge them with caller-provided overrides.
 
         Rules:
-        - Defaults come from get_request_defaults(model).
-        - Caller overrides win over defaults.
+        - Text defaults come from get_request_defaults(model); caller overrides win.
+        - Reasoning is only what the caller asked for. Its default is applied by
+          LLMProxy, after the level the company configured: filled in here it
+          would look like the caller's choice and hide the company's.
         - Input dictionaries are never mutated.
         """
         defaults = self.get_request_defaults(model)
@@ -268,13 +270,9 @@ class ModelRegistry:
         merged_text.update(defaults.get("text") or {})
         merged_text.update(text or {})
 
-        merged_reasoning: dict = {}
-        merged_reasoning.update(defaults.get("reasoning") or {})
-        merged_reasoning.update(reasoning or {})
-
         return {
             "text": merged_text,
-            "reasoning": merged_reasoning,
+            "reasoning": dict(reasoning or {}),
         }
 
     # ------------------------------------------------------------------

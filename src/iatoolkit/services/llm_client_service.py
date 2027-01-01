@@ -397,7 +397,8 @@ class llmClient:
 
         try:
             start_time = time.time()
-            reasoning_mode = str((reasoning_payload or {}).get("effort") or "none").strip().lower() or "none"
+            # "default": the proxy fills in the company's level, or the platform's.
+            reasoning_mode = str((reasoning_payload or {}).get("effort") or "").strip().lower() or "default"
             provider = self._describe_llm_provider(company.short_name, model)
             transport_mode = self.llm_proxy.describe_transport(company.short_name, model)
             logging.info(

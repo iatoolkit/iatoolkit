@@ -467,6 +467,9 @@ class LLMProxy:
         default_reasoning = dict(request_defaults.get("reasoning") or {})
         default_reasoning_effort = str(default_reasoning.get("effort") or "").strip().lower()
         if not default_reasoning_effort:
+            # Nothing configured by the company: the platform's own default.
+            default_reasoning_effort = self._platform_reasoning_effort(model)
+        if not default_reasoning_effort:
             return effective_kwargs
 
         current_reasoning = effective_kwargs.get("reasoning")
@@ -485,6 +488,12 @@ class LLMProxy:
         merged_reasoning["effort"] = default_reasoning_effort
         effective_kwargs["reasoning"] = merged_reasoning
         return effective_kwargs
+
+    def _platform_reasoning_effort(self, model: str) -> str:
+        get_defaults_fn = getattr(self.model_registry, "get_request_defaults", None)
+        defaults = get_defaults_fn(model) if callable(get_defaults_fn) else None
+        reasoning = defaults.get("reasoning") if isinstance(defaults, dict) else None
+        return str((reasoning or {}).get("effort") or "").strip().lower()
 
     def _apply_model_capabilities(
         self,

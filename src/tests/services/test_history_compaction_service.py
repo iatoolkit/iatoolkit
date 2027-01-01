@@ -372,7 +372,7 @@ class TestTriggers:
 
         # The request still goes out, on the (trimmed) history.
         assert needs_rebuild is False
-        assert handle.request_params["context_history"][-1] == {"role": "user", "content": "q1"}
+        assert handle.request_params["context_history"] == _history(1)
 
     def test_trimming_keeps_the_summary_with_the_context(self):
         session = FakeSession()

@@ -65,7 +65,7 @@ class TestHistoryManager(unittest.TestCase):
     # --- populate_request_params Tests ---
 
     def test_populate_params_client_side_success(self):
-        """Test populating params for client-side: appends user turn."""
+        """The history goes without the current turn: the caller sends it as the input."""
         handle = MockHistoryHandle(self.company_short_name, self.user_identifier, HistoryManager.TYPE_CLIENT_SIDE)
         existing_history = [{"role": "user", "content": "System"}]
         self.mock_session_context.get_context_history.return_value = existing_history
@@ -76,12 +76,7 @@ class TestHistoryManager(unittest.TestCase):
         rebuild_needed = self.manager.populate_request_params(handle, "New question")
 
         self.assertFalse(rebuild_needed)
-        # Check that the user prompt was appended to the params (but not yet saved to DB/Redis)
-        expected_history = [
-            {"role": "user", "content": "System"},
-            {"role": "user", "content": "New question"}
-        ]
-        self.assertEqual(handle.request_params['context_history'], expected_history)
+        self.assertEqual(handle.request_params['context_history'], [{"role": "user", "content": "System"}])
 
     def test_populate_params_client_side_missing_history(self):
         """Test populating params client-side when history is empty (rebuild needed)."""
@@ -93,7 +88,7 @@ class TestHistoryManager(unittest.TestCase):
         self.assertTrue(rebuild_needed)
 
     def test_populate_params_client_side_trimming(self):
-        """The oldest whole turn is dropped when the history exceeds the budget."""
+        """The oldest whole turn is dropped when the history and the current turn exceed the budget."""
         handle = MockHistoryHandle(self.company_short_name, self.user_identifier, HistoryManagerService.TYPE_CLIENT_SIDE)
         existing_history = [
             {"role": "user", "content": "System"},
@@ -111,7 +106,7 @@ class TestHistoryManager(unittest.TestCase):
         final_history = handle.request_params['context_history']
         self.assertEqual(
             [m["content"] for m in final_history],
-            ["System", "New User Prompt"],
+            ["System"],
         )
 
     def test_trimming_never_separates_a_tool_call_from_its_output(self):
