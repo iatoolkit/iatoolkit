@@ -12,6 +12,7 @@ from iatoolkit.repositories.profile_repo import ProfileRepo
 from iatoolkit.services.conversation_service import ConversationService
 from iatoolkit.services.history_manager_service import HistoryManagerService
 from iatoolkit.services.query_service import QueryService
+from tests.services.test_conversation_history import MemorySession, _manager
 
 ANA, BETO = "ana@acme.cl", "beto@acme.cl"
 
@@ -137,7 +138,8 @@ class TestConversationHistoryIsRebuilt:
         service.session_context.get_context_history.return_value = (
             [{"role": "user", "content": "CONTEXTO"}] if has_context else [])
         # Redis forgot the conversation; once rebuilt, it is there.
-        service.history_manager.populate_request_params.side_effect = [True, False]
+        service.session_context.get_history_message_id.return_value = None
+        service.history_manager.populate_request_params.side_effect = [False]
         service.history_manager.start_conversation_history.return_value = True
         return service
 
@@ -185,10 +187,105 @@ class TestConversationHistoryIsRebuilt:
 
     def test_a_history_in_redis_is_used_as_it_is(self, env):
         service = self._service(env)
+        conversation = self._conversation(env)
+        service.session_context.get_history_message_id.return_value = env.conversations.messages(conversation)[-1].id
         service.history_manager.populate_request_params.side_effect = [False]
 
         handle, error = service._ensure_valid_history(SimpleNamespace(short_name="acme"), ANA, "gpt-5.2", "q", "q",
-                                                      False, conversation=self._conversation(env))
+                                                      False, conversation=conversation)
 
         assert error is None
         service.history_manager.start_conversation_history.assert_not_called()
+
+
+class TestSwitchingModels:
+    """Each model keeps its own history; coming back to one, it knows what the others said."""
+
+    TERRA, DEEPSEEK = "gpt-6.1-terra", "deepseek-v4.1-flash"
+
+    @pytest.fixture
+    def chat(self, env):
+        service = env.service
+        session = MemorySession()
+        for model in (self.TERRA, self.DEEPSEEK):
+            session.save_context_history("acme", ANA, [{"role": "user", "content": "CONTEXTO"}], model=model)
+        service.session_context = session
+        service.history_manager = _manager(session)
+        service._access_changed_since_context = MagicMock(return_value=False)
+        company = SimpleNamespace(short_name="acme")
+        sent = []
+
+        def turn(company_short_name, user, model=None, question="", prompt_name=None, conversation=None, **kwargs):
+            if prompt_name:  # an agent runs apart from the history
+                return {"valid_response": True, "answer_text": f"informe de {prompt_name}", "query_id": None}
+            handle, error = service._ensure_valid_history(company, user, model, question, question, False,
+                                                          conversation=conversation)
+            assert error is None
+            sent.append([m.get("content") or m.get("output") for m in handle.request_params["context_history"]])
+            if question == "falla":
+                return {"error": True, "error_message": "caído"}
+            response = {"valid_response": True, "answer": f"R:{question}", "answer_text": f"R:{question}",
+                        "query_id": None}
+            if question == "con tool":
+                response["history_messages"] = [
+                    {"type": "function_call_output", "call_id": "1", "output": "FILAS"},
+                    {"role": "assistant", "content": "R:con tool"}]
+            service.history_manager.update_history(handle, question, response)
+            response[service.HISTORY_MODEL_KEY] = model
+            return response
+
+        service._llm_query_turn = turn
+        service._declared_prompt_params = MagicMock(return_value={})
+        return SimpleNamespace(service=service, sent=sent, session=session)
+
+    def _ask(self, chat, model, question="", **kwargs):
+        where = {"conversation_id": self.conversation_id} if getattr(self, "conversation_id", None) else {
+            "create_conversation": True}
+        response = chat.service.llm_query("acme", ANA, model=model, question=question, **where, **kwargs)
+        self.conversation_id = response["conversation_id"]
+        return response
+
+    def test_coming_back_to_a_model_it_sees_what_the_other_one_said(self, chat):
+        self._ask(chat, self.TERRA, "con tool")
+        self._ask(chat, self.DEEPSEEK, "q2")
+        self._ask(chat, self.TERRA, "q3")
+        self._ask(chat, self.DEEPSEEK, "q4")
+
+        assert chat.sent[1] == ["CONTEXTO", "con tool", "R:con tool"]
+        # What terra already had stays, its tool result included; what it missed is added once.
+        assert chat.sent[2] == ["CONTEXTO", "con tool", "FILAS", "R:con tool", "q2", "R:q2"]
+        assert chat.sent[3] == ["CONTEXTO", "con tool", "R:con tool", "q2", "R:q2", "q3", "R:q3"]
+
+    def test_staying_on_a_model_nothing_is_repeated(self, chat):
+        for question in ("q1", "q2", "q3"):
+            response = self._ask(chat, self.TERRA, question)
+
+        assert chat.sent[2] == ["CONTEXTO", "q1", "R:q1", "q2", "R:q2"]
+        assert chat.service.HISTORY_MODEL_KEY not in response
+
+    def test_a_question_that_failed_on_another_model_is_known(self, chat):
+        self._ask(chat, self.TERRA, "q1")
+        self._ask(chat, self.DEEPSEEK, "falla")
+        self._ask(chat, self.TERRA, "reintenta")
+
+        assert chat.sent[2] == ["CONTEXTO", "q1", "R:q1", "falla"]
+
+    def test_the_run_of_an_agent_is_known_by_the_chat_that_follows(self, chat):
+        self._ask(chat, self.TERRA, "q1")
+        self._ask(chat, self.TERRA, prompt_name="informe_mora")
+        self._ask(chat, self.TERRA, "q2")
+
+        assert chat.sent[1] == ["CONTEXTO", "q1", "R:q1", "informe_mora", "informe de informe_mora"]
+
+    def test_a_history_of_unknown_reach_or_too_far_behind_is_rebuilt(self, chat):
+        self._ask(chat, self.TERRA, "con tool")
+        history = chat.session._hash("acme", ANA, self.TERRA, self.conversation_id)
+        del history["history_message_id"]  # written before this was kept
+        self._ask(chat, self.TERRA, "q2")
+        assert chat.sent[1] == ["CONTEXTO", "con tool", "R:con tool"]
+
+        chat.service.REHYDRATE_MAX_MESSAGES = 2
+        self._ask(chat, self.DEEPSEEK, "q3")
+        self._ask(chat, self.DEEPSEEK, "q4")
+        self._ask(chat, self.TERRA, "q5")
+        assert chat.sent[4] == ["CONTEXTO", "q4", "R:q4"]

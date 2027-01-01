@@ -1093,14 +1093,48 @@ class QueryService:
                                 conversation) -> bool:
         summary = str((conversation.meta or {}).get("compaction_summary") or "").strip()
         limit = self.REHYDRATE_MAX_MESSAGES_WITH_SUMMARY if summary else self.REHYDRATE_MAX_MESSAGES
-        turns = [
+        messages = self.conversation_service.recent_turns(conversation, limit)
+        started = self.history_manager.start_conversation_history(
+            company_short_name, user_identifier, model, conversation.public_id, summary=summary,
+            turns=self._turns_as_text(messages))
+        if started:
+            self.session_context.save_history_message_id(
+                company_short_name, user_identifier, max((message.id for message in messages), default=0),
+                model=model, conversation_id=conversation.public_id)
+        return started
+
+    def _turns_as_text(self, messages: list) -> list[dict]:
+        return [
             {"role": message.role, "content": self.conversation_service.text_of(message)}
-            for message in self.conversation_service.recent_turns(conversation, limit)
+            for message in messages
             # A question the person stopped got no answer: it is not part of the conversation.
             if not (message.meta or {}).get("stopped")
         ]
-        return self.history_manager.start_conversation_history(
-            company_short_name, user_identifier, model, conversation.public_id, summary=summary, turns=turns)
+
+    def _catch_up_conversation(self, company_short_name: str, user_identifier: str, model: str,
+                               conversation) -> bool:
+        """Brings this model's history up to the conversation's last message.
+
+        Each model keeps its own history, so the turns another model answered
+        (or an agent ran) are missing from it when the person comes back to
+        this one. False when it has to be rebuilt instead: it is not known up
+        to where it goes, or it misses more than a rebuild would read.
+        """
+        where = {"model": model, "conversation_id": conversation.public_id}
+        if not self.session_context.get_context_history(company_short_name, user_identifier, **where):
+            return False
+        last_id = self.session_context.get_history_message_id(company_short_name, user_identifier, **where)
+        if last_id is None:
+            return False
+        missed = self.conversation_service.messages_after(conversation, last_id, self.REHYDRATE_MAX_MESSAGES + 1)
+        if not missed:
+            return True
+        if len(missed) > self.REHYDRATE_MAX_MESSAGES:
+            return False
+        self.history_manager.append_missed_turns(company_short_name, user_identifier, model,
+                                                 conversation.public_id, self._turns_as_text(missed))
+        self.session_context.save_history_message_id(company_short_name, user_identifier, missed[-1].id, **where)
+        return True
 
     def _ensure_conversation_history(self, company, user_identifier: str, effective_model: str, question: str,
                                      user_turn_prompt: str, conversation
@@ -1108,9 +1142,10 @@ class QueryService:
         """The history of one conversation (BL-001).
 
         Redis may have forgotten it (TTL), the person may have reopened it or
-        switched models: it is rebuilt from the database, on top of the
-        person's prepared context, which is itself rebuilt when missing or when
-        access changed since it was built.
+        switched to a model that was not in it: it is rebuilt from the database,
+        on top of the person's prepared context, which is itself rebuilt when
+        missing or when access changed since it was built. A model that was in
+        it before only gets the turns it missed.
         """
         company_short_name = company.short_name
         handle = HistoryHandle(
@@ -1120,9 +1155,12 @@ class QueryService:
             model=effective_model,
             conversation_id=conversation.public_id,
         )
-        needs_rebuild = self.history_manager.populate_request_params(handle, user_turn_prompt, False)
         access_changed = self._access_changed_since_context(company_short_name, user_identifier)
-        if not needs_rebuild and not access_changed:
+        if (
+            not access_changed
+            and self._catch_up_conversation(company_short_name, user_identifier, effective_model, conversation)
+            and not self.history_manager.populate_request_params(handle, user_turn_prompt, False)
+        ):
             return handle, None
 
         has_context = bool(self.session_context.get_context_history(company_short_name, user_identifier,
@@ -1653,7 +1691,7 @@ class QueryService:
             ignore_history=False, files=files, input_files=input_files, conversation=conversation,
             **extra)
         return self._record_conversation_turn(
-            conversation, user_identifier, instruction or question, prompt_name, files, response,
+            company_short_name, conversation, user_identifier, instruction or question, prompt_name, files, response,
             prompt_params=self._declared_prompt_params(company_short_name, prompt_name, client_data))
 
     def _declared_prompt_params(self, company_short_name: str, prompt_name: str | None,
@@ -1707,11 +1745,15 @@ class QueryService:
             return user_turn_prompt
         return f"{user_turn_prompt}\n{attachments_context}"
 
-    def _record_conversation_turn(self, conversation, user_identifier: str, question: str,
+    #: Carries from the turn to its record which model's history holds it; never leaves llm_query.
+    HISTORY_MODEL_KEY = "_history_model"
+
+    def _record_conversation_turn(self, company_short_name: str, conversation, user_identifier: str, question: str,
                                   prompt_name: str | None, files: list | None, response: dict,
                                   prompt_params: dict | None = None) -> dict:
         """The turn, kept in its conversation: answered, failed or stopped."""
         response = response if isinstance(response, dict) else {}
+        history_model = response.pop(self.HISTORY_MODEL_KEY, None)
         question_text = str(question or "") or str(prompt_name or "")
         attachments = [
             {"name": str(item.get("filename") or item.get("name") or "")}
@@ -1735,6 +1777,16 @@ class QueryService:
             # The person got the answer; losing it from the conversation is logged, never raised.
             logging.exception(f"Could not record the turn in conversation {conversation.public_id}: {e}")
             user_message = assistant_message = None
+
+        last_message = assistant_message or user_message
+        if history_model and last_message is not None:
+            # The turn is already in this model's history: the next one does not add it again.
+            try:
+                self.session_context.save_history_message_id(
+                    company_short_name, user_identifier, last_message.id,
+                    model=history_model, conversation_id=conversation.public_id)
+            except Exception as e:
+                logging.warning(f"Could not mark the history of conversation {conversation.public_id}: {e}")
 
         response["conversation_id"] = conversation.public_id
         response["conversation"] = conversation.to_dict()
@@ -2028,6 +2080,8 @@ class QueryService:
                     self._history_turn_prompt(user_turn_prompt, attachment_plan),
                     response,
                 )
+                if conversation is not None:
+                    response[self.HISTORY_MODEL_KEY] = effective_model
 
             return response
         except TurnCancelled:
@@ -2153,7 +2207,7 @@ class QueryService:
                            tools: list, prompt_output_contract: dict, effective_question: str,
                            user_turn_prompt: str, history_handle: HistoryHandle,
                            context_as_system: bool) -> tuple[str, list[str]]:
-        """Adds the agent's context to the turn: (prompt, selected system prompt keys)."""
+        """Adds the agent's context to the turn: (prompt, selected system prompt keys). Raises when it cannot be built."""
         try:
             agent_system_context, _, selected_system_prompt_keys = (
                 self.context_builder.build_agent_system_context(
@@ -2166,13 +2220,12 @@ class QueryService:
                 )
             )
         except Exception as e:
-            logging.debug(
-                "Could not resolve agent runtime context for telemetry (company='%s'): %s",
-                company_short_name,
-                e,
-            )
-            agent_system_context = ""
-            selected_system_prompt_keys = []
+            # Without its context the agent would answer without its rules, its SQL
+            # sources or its collections, and nobody would know: the run fails.
+            logging.error("Agent '%s' of '%s' not run, its context could not be built: %s",
+                          prompt_name, company_short_name, e)
+            raise RuntimeError(
+                self.i18n_service.t('errors.services.agent_context_failed', prompt_name=prompt_name)) from e
         if context_as_system and agent_system_context:
             history_handle.request_params = {
                 "context_history": [{"role": "system", "content": agent_system_context}]

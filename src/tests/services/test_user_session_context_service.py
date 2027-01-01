@@ -84,6 +84,7 @@ class TestUserSessionContextService(unittest.TestCase):
             'initial_response_id',
             'context_history',
             'context_tokens',
+            'history_message_id',
         )
 
     def test_context_tokens_round_trip(self):

@@ -480,3 +480,55 @@ class TestEnterpriseOverridesSurviveTheDefaults(unittest.TestCase):
 
         assert self._bound_class(toolkit._injector, ConfigurationService) is ConfigurationService
         assert self._bound_class(toolkit._injector, PromptService) is PromptService
+
+
+class TestRegisterDataSourcesAtBoot(unittest.TestCase):
+    """A company deleted while a worker boots took the whole worker down."""
+
+    def setUp(self):
+        # IAToolkit is a singleton: these fakes must not reach any other test.
+        singleton = patch("iatoolkit.core._iatoolkit_instance", None)
+        singleton.start()
+        self.addCleanup(singleton.stop)
+
+    def _toolkit(self, existing):
+        from iatoolkit.repositories.profile_repo import ProfileRepo
+
+        config_service, profile_repo = MagicMock(), MagicMock()
+        config_service.register_data_sources.side_effect = self._register
+        profile_repo.get_company_by_short_name.side_effect = lambda name: MagicMock() if name in existing else None
+        toolkit = IAToolkit({})
+        toolkit.db_manager = MagicMock()
+        toolkit._injector = MagicMock()
+        toolkit._injector.get.side_effect = lambda cls: profile_repo if cls is ProfileRepo else config_service
+        return toolkit, config_service
+
+    @staticmethod
+    def _register(company):
+        if company == "demo":
+            raise IAToolkitException(IAToolkitException.ErrorType.INVALID_NAME, "Company 'demo' not found")
+
+    def _boot(self, toolkit):
+        with patch("iatoolkit.core.get_registered_companies", return_value={"acme": None, "demo": None, "zeta": None}):
+            toolkit.register_data_sources()
+
+    def test_a_deleted_company_is_skipped_and_the_rest_go_on(self):
+        toolkit, config_service = self._toolkit(existing={"acme", "zeta"})
+
+        self._boot(toolkit)
+
+        registered = [call.args[0] for call in config_service.register_data_sources.call_args_list]
+        self.assertEqual(registered, ["acme", "demo", "zeta"])
+
+    def test_the_failure_of_a_company_that_exists_still_stops_the_boot(self):
+        toolkit, _ = self._toolkit(existing={"acme", "demo", "zeta"})
+
+        with self.assertRaises(IAToolkitException):
+            self._boot(toolkit)
+
+    def test_a_database_that_does_not_answer_still_stops_the_boot(self):
+        toolkit, _ = self._toolkit(existing=set())
+        toolkit.db_manager.get_session.side_effect = ConnectionError("down")
+
+        with self.assertRaises(IAToolkitException):
+            self._boot(toolkit)

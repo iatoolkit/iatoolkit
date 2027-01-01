@@ -166,7 +166,24 @@ class IAToolkit:
         # load the company configurations
         configuration_service = self._injector.get(ConfigurationService)
         for company in get_registered_companies():
-            configuration_service.register_data_sources(company)
+            try:
+                configuration_service.register_data_sources(company)
+            except Exception as e:
+                # A company deleted while this process boots must not take the
+                # others down with it. Any other failure still stops the boot.
+                if not self._company_is_gone(company):
+                    raise
+                logging.warning("⚠️ Company '%s' was deleted during boot, skipping it: %s", company, e)
+
+    def _company_is_gone(self, company_short_name: str) -> bool:
+        from iatoolkit.repositories.profile_repo import ProfileRepo
+
+        try:
+            self.get_database_manager().get_session().rollback()
+            return self._injector.get(ProfileRepo).get_company_by_short_name(company_short_name) is None
+        except Exception as e:
+            logging.warning("Could not check whether company '%s' still exists: %s", company_short_name, e)
+            return False
 
     def _sync_system_tools_on_boot(self):
         from iatoolkit.services.tool_service import ToolService

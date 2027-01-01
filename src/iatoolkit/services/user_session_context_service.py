@@ -52,8 +52,29 @@ class UserSessionContextService:
                                             conversation_id=conversation_id)
         if session_key:
             RedisSessionManager.hdel(
-                session_key, "last_response_id", "initial_response_id", "context_history", "context_tokens"
+                session_key, "last_response_id", "initial_response_id", "context_history", "context_tokens",
+                "history_message_id"
             )
+
+    def save_history_message_id(self, company_short_name: str, user_identifier: str, message_id: int,
+                                model: str = None, conversation_id: str = None):
+        """The last message of the conversation this model's history holds; 0 when it had none yet."""
+        session_key = self._get_session_key(company_short_name, user_identifier, model=model,
+                                            conversation_id=conversation_id)
+        if session_key:
+            RedisSessionManager.hset(session_key, "history_message_id", str(int(message_id or 0)))
+
+    def get_history_message_id(self, company_short_name: str, user_identifier: str, model: str = None,
+                               conversation_id: str = None) -> Optional[int]:
+        """None when it is not known up to where the history goes."""
+        session_key = self._get_session_key(company_short_name, user_identifier, model=model,
+                                            conversation_id=conversation_id)
+        if not session_key:
+            return None
+        try:
+            return int(RedisSessionManager.hget(session_key, "history_message_id"))
+        except (TypeError, ValueError):
+            return None
 
     def save_context_tokens(self,
                             company_short_name: str,

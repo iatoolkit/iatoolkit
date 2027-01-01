@@ -1762,6 +1762,7 @@ class TestQueryService:
         self.mock_configuration_service.get_llm_model_config.return_value = {"provider": "openrouter"}
         self.mock_tool_service.get_tools_for_llm.return_value = []
         self.mock_context_builder.build_user_turn_prompt.return_value = ("prompt content", "question", [])
+        self.mock_context_builder.build_agent_system_context.return_value = ("Agent Context", {}, [])
         self.mock_context_builder.get_prompt_output_contract.return_value = {
             "prompt_name": "channel_prompt",
             "agent_role": "channels",
@@ -1994,6 +1995,26 @@ class TestQueryService:
         )
         assert [tool["name"] for tool in invoke_kwargs["tools"]] == ["crm_lookup"]
         assert invoke_kwargs["execution_metadata"]["tool_router"]["selected_system_prompt_keys"] == ["query_main"]
+
+    def test_an_agent_whose_context_cannot_be_built_is_not_run(self, caplog):
+        self.mock_tool_service.get_tools_for_llm.return_value = []
+        self.mock_context_builder.build_user_turn_prompt.return_value = ("prompt", "q", [])
+        self.mock_context_builder.get_prompt_output_contract.return_value = {
+            "prompt_name": "research_agent", "execution_mode": "agentic", "agent_role": "operations",
+            "schema": None, "schema_mode": "best_effort", "response_mode": "chat_compatible",
+            "tool_policy": {"mode": "explicit", "tool_names": []}, "resource_bindings": [],
+        }
+        self.mock_context_builder.build_agent_system_context.side_effect = ValueError("plantilla rota")
+        self.service.i18n_service.t.side_effect = lambda key, **kwargs: f"{key} {kwargs}"
+
+        result = self.service.llm_query(
+            company_short_name=MOCK_COMPANY_SHORT_NAME, user_identifier=MOCK_LOCAL_USER_ID,
+            prompt_name="research_agent", question="investiga clientes", model="gpt-test")
+
+        assert result["error"] is True
+        assert result["error_message"] == "errors.services.agent_context_failed {'prompt_name': 'research_agent'}"
+        self.mock_llm_client.invoke.assert_not_called()
+        assert "plantilla rota" in caplog.text and MOCK_COMPANY_SHORT_NAME in caplog.text
 
     def test_agent_context_travels_as_system_when_the_company_asks_for_it(self):
         self.mock_configuration_service.get_configuration.return_value = {

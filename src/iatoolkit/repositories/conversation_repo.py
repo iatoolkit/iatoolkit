@@ -109,6 +109,14 @@ class ConversationRepo:
             query = query.limit(limit)
         return query.all()
 
+    def get_messages_after(self, conversation: Conversation, message_id: int, limit: int) -> list[ConversationMessage]:
+        """The messages written after this one, oldest first."""
+        return (self.session.query(ConversationMessage)
+                .filter(ConversationMessage.conversation_id == conversation.id,
+                        ConversationMessage.id > message_id)
+                .order_by(ConversationMessage.id.asc())
+                .limit(limit).all())
+
     def get_queries(self, company_id: int, query_ids: list[int]) -> dict[int, LLMQuery]:
         if not query_ids:
             return {}
