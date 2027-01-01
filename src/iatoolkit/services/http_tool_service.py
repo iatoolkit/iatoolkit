@@ -587,7 +587,7 @@ class HttpToolService:
                 "Missing required auth secret reference"
             )
 
-        secret = self.secret_provider.get_secret(company_short_name, secret_ref)
+        secret = self.secret_provider.get_connection_secret(company_short_name, secret_ref)
         if not secret:
             raise IAToolkitException(
                 IAToolkitException.ErrorType.API_KEY,

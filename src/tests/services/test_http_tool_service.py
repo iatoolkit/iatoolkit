@@ -22,7 +22,7 @@ class TestHttpToolService:
         )
 
     def test_execute_get_with_path_query_auth_and_extract(self):
-        self.secret_provider.get_secret.return_value = "token-123"
+        self.secret_provider.get_connection_secret.return_value = "token-123"
         self.call_service.get.return_value = ({"payload": {"items": [{"id": 99}]}}, 200)
 
         result = self.service.execute(
@@ -454,7 +454,7 @@ class TestHttpToolService:
         assert exc.value.error_type == IAToolkitException.ErrorType.REQUEST_ERROR
 
     def test_execute_missing_secret_raises(self):
-        self.secret_provider.get_secret.return_value = None
+        self.secret_provider.get_connection_secret.return_value = None
 
         with pytest.raises(IAToolkitException) as exc:
             self.service.execute(

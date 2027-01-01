@@ -132,6 +132,27 @@ class TestProfileService:
         self.mock_session_context.save_profile_data.assert_called_once()
         assert response['success'] and response['user_identifier'] == self.mock_user.email
 
+    def test_enter_company_opens_the_session_of_a_member(self, mock_session_manager):
+        self.mock_user.companies = [self.mock_company]
+
+        response = self.service.enter_company(self.mock_company.short_name, 'test@email.com')
+
+        assert response['success'] is True
+        mock_session_manager.set.assert_any_call(
+            'company_sessions',
+            {self.mock_company.short_name: {'user_identifier': 'test@email.com'}}
+        )
+        self.mock_session_context.save_profile_data.assert_called_once()
+
+    def test_enter_company_refuses_who_is_not_a_member(self, mock_session_manager):
+        self.mock_user.companies = []
+
+        response = self.service.enter_company(self.mock_company.short_name, 'test@email.com')
+
+        assert response['success'] is False
+        assert response['reason_code'] == 'NOT_A_MEMBER'
+        self.mock_session_context.save_profile_data.assert_not_called()
+
     def test_login_when_google_auth_user_rejects_local_password(self, mock_session_manager):
         self.mock_user.auth_method = 'google'
 
