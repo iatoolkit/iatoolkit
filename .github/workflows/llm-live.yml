@@ -65,7 +65,7 @@ jobs:
 
       - name: Keep the recorded answers
         if: ${{ always() && inputs.mode == 'record' }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: recordings
           path: src/tests/infra/llm_providers/recordings/
