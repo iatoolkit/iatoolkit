@@ -239,3 +239,15 @@ class TestBrevoMailApp:
 
         assert exc.value.error_type == IAToolkitException.ErrorType.MAIL_ERROR
         assert "No se pudo enviar correo: boom" in str(exc.value)
+
+    @pytest.mark.parametrize("reply_to, sent", [("a@b.com", {"email": "a@b.com"}), (None, None)])
+    @patch("iatoolkit.infra.brevo_mail_app.sib_api_v3_sdk.SendSmtpEmail")
+    def test_send_email_says_who_gets_the_answers(self, mock_email_cls, reply_to, sent):
+        self.app._init_brevo = MagicMock()
+        self.app.mail_api = MagicMock()
+        self.app.mail_api.send_transac_email.return_value = MagicMock(message_id="1")
+
+        self.app.send_email(provider_config=self.provider_config, to="user@test.com", subject="S",
+                            body="B", sender=self.sender, reply_to=reply_to)
+
+        assert mock_email_cls.call_args.kwargs["reply_to"] == sent
