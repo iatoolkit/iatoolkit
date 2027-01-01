@@ -294,6 +294,7 @@ class TestResponse:
         assert response.reasoning_content == "pienso más"
         usage = response.usage
         assert (usage.input_tokens, usage.output_tokens, usage.total_tokens) == (107, 50, 157)
+        assert usage.cached_input_tokens == 80
 
     @pytest.mark.parametrize("finish, extra, status", [
         ("MAX_TOKENS", {}, "incomplete"),
