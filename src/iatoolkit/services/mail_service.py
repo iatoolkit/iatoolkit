@@ -13,6 +13,7 @@ from injector import inject
 import base64
 import smtplib
 from email.message import EmailMessage
+from email.utils import formataddr
 from iatoolkit.common.exceptions import IAToolkitException
 
 
@@ -39,10 +40,17 @@ class MailService:
 
 
     def send_mail(self, company_short_name: str, **kwargs):
+        """Sends a mail from the company's own address.
+
+        `sender_name` replaces the visible name, for a mail sent on behalf of somebody else,
+        and `reply_to` is the address the answers go to. The sending address never changes:
+        it is the one the provider has verified.
+        """
         recipient = kwargs.get('recipient')
         subject = kwargs.get('subject')
         body = kwargs.get('body')
         attachments = kwargs.get('attachments')
+        reply_to = kwargs.get('reply_to')
 
         # Normalizar a payload de BrevoMailApp (name + base64 content)
         norm_attachments = []
@@ -66,7 +74,7 @@ class MailService:
         # define the email sender
         sender = {
             "email": provider_config.get("sender_email"),
-            "name": provider_config.get("sender_name"),
+            "name": kwargs.get('sender_name') or provider_config.get("sender_name"),
         }
 
         # select provider and send the email through it
@@ -77,7 +85,8 @@ class MailService:
                 to=recipient,
                 subject=subject,
                 body=body,
-                attachments=norm_attachments
+                attachments=norm_attachments,
+                reply_to=reply_to,
             )
         elif provider == SMTP_MAIL_PROVIDER:
             response = self._send_with_smtplib(
@@ -87,6 +96,7 @@ class MailService:
                 subject=subject,
                 body=body,
                 attachments=norm_attachments,
+                reply_to=reply_to,
             )
             response = None
         else:
@@ -162,7 +172,8 @@ class MailService:
                            recipient: str,
                            subject: str,
                            body: str,
-                           attachments: list[dict] | None):
+                           attachments: list[dict] | None,
+                           reply_to: str | None = None):
         """
         Envía correo usando SMTP, utilizando la configuración normalizada
         en provider_config.
@@ -181,8 +192,10 @@ class MailService:
             )
 
         msg = EmailMessage()
-        msg["From"] = f"{sender.get('name', '')} <{sender.get('email')}>"
+        msg["From"] = formataddr((sender.get("name") or "", sender.get("email") or ""))
         msg["To"] = recipient
+        if reply_to:
+            msg["Reply-To"] = reply_to
         msg["Subject"] = subject
         msg.set_content(body, subtype="html")
 

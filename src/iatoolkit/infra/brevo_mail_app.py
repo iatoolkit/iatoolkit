@@ -79,7 +79,8 @@ class BrevoMailApp:
                    subject: str,
                    body: str,
                    sender: dict,
-                   attachments: list[dict] = None):
+                   attachments: list[dict] = None,
+                   reply_to: str | None = None):
 
         if not provider_config.get("api_key"):
             logging.error(f'Try to send brevo_mail without api_key in provider_config')
@@ -96,7 +97,8 @@ class BrevoMailApp:
                 sender=sender,
                 subject=subject,
                 html_content=body,
-                attachment=sdk_attachments
+                attachment=sdk_attachments,
+                reply_to={"email": reply_to} if reply_to else None,
             )
             api_response = self.mail_api.send_transac_email(email)
 

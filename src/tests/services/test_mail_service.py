@@ -386,3 +386,24 @@ class TestMailService:
         decoded = base64.b64decode(call_args["attachments"][0]["content"])
         assert decoded == b"signed-bytes"
         assert result == "translated:services.mail_sent"
+
+    def test_send_mail_on_behalf_of_somebody_else_with_brevo(self):
+        self._set_brevo_config()
+        self.mail_service.send_mail(
+            company_short_name=self.company_short_name, recipient=self.recipient, subject=self.subject,
+            body=self.body, sender_name="Partner", reply_to="person@partner.com")
+
+        call_args = self.mock_brevo_mail_app.send_email.call_args.kwargs
+        assert call_args["sender"] == {"email": "ia@test.com", "name": "Partner"}
+        assert call_args["reply_to"] == "person@partner.com"
+
+    def test_send_mail_on_behalf_of_somebody_else_with_smtp(self):
+        self._set_smtp_config()
+        with patch("iatoolkit.services.mail_service.smtplib.SMTP") as smtp:
+            self.mail_service.send_mail(
+                company_short_name=self.company_short_name, recipient=self.recipient, subject=self.subject,
+                body=self.body, sender_name="Partner, SpA", reply_to="person@partner.com")
+
+        message = smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
+        assert message["From"] == '"Partner, SpA" <ia@test.com>'
+        assert message["Reply-To"] == "person@partner.com"
