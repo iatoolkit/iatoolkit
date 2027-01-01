@@ -13,6 +13,7 @@ from flask_bcrypt import Bcrypt
 from injector import inject
 import os
 from iatoolkit.common.user_errors import unexpected_error_message
+from iatoolkit.views.login_view import _normalize_safe_next_target
 
 
 class ChangePasswordView(MethodView):
@@ -29,6 +30,7 @@ class ChangePasswordView(MethodView):
         self.bcrypt = Bcrypt()
 
     def get(self, company_short_name: str, token: str):
+        next_target = _normalize_safe_next_target(request.args.get("next"))
         try:
             company = self.profile_service.get_company_by_short_name(company_short_name)
             if not company:
@@ -43,6 +45,8 @@ class ChangePasswordView(MethodView):
             except SignatureExpired as e:
                 flash(self.i18n_service.t('errors.change_password.token_expired'), 'error')
                 return render_template('forgot_password.html',
+                                    company_short_name=company_short_name,
+                                    next=next_target,
                                     branding=branding_data)
 
             return render_template('change_password.html',
@@ -50,6 +54,7 @@ class ChangePasswordView(MethodView):
                                    company=company,
                                    branding=branding_data,
                                    token=token,
+                                   next=next_target,
                                    email=email)
         except Exception as e:
             message = unexpected_error_message(self.i18n_service, e, where="change_password_view", key="errors.templates.processing_error")
@@ -61,6 +66,7 @@ class ChangePasswordView(MethodView):
             ), 500
 
     def post(self, company_short_name: str, token: str):
+        next_target = _normalize_safe_next_target(request.form.get("next") or request.args.get("next"))
         # get company info
         company = self.profile_service.get_company_by_short_name(company_short_name)
         if not company:
@@ -77,6 +83,7 @@ class ChangePasswordView(MethodView):
             return render_template('forgot_password.html',
                                    company_short_name=company_short_name,
                                    company=company,
+                                   next=next_target,
                                    branding=branding_data)
 
         try:
@@ -98,6 +105,7 @@ class ChangePasswordView(MethodView):
                 return render_template(
                     'change_password.html',
                     token=token,
+                    next=next_target,
                     company_short_name=company_short_name,
                     branding=branding_data,
                     form_data={"temp_code": temp_code,
@@ -105,7 +113,7 @@ class ChangePasswordView(MethodView):
                                "confirm_password": confirm_password}), 400
 
             flash(self.i18n_service.t('flash_messages.password_changed_success'), 'success')
-            return redirect(url_for('home', company_short_name=company_short_name))
+            return redirect(next_target or url_for('home', company_short_name=company_short_name))
 
         except Exception as e:
             message = unexpected_error_message(self.i18n_service, e, where="change_password_view", key="errors.templates.processing_error")

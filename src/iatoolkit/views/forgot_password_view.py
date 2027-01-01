@@ -12,6 +12,7 @@ from iatoolkit.services.i18n_service import I18nService
 from itsdangerous import URLSafeTimedSerializer
 import os
 from iatoolkit.common.user_errors import unexpected_error_message
+from iatoolkit.views.login_view import _normalize_safe_next_target
 
 class ForgotPasswordView(MethodView):
     @inject
@@ -33,10 +34,12 @@ class ForgotPasswordView(MethodView):
 
         branding_data = self.branding_service.get_company_branding(company_short_name)
         current_lang = request.args.get("lang", "en")
+        next_target = _normalize_safe_next_target(request.args.get("next"))
         return render_template('forgot_password.html',
                                company_short_name=company_short_name,
                                branding=branding_data,
-                               lang=current_lang
+                               lang=current_lang,
+                               next=next_target
                                )
 
     def post(self, company_short_name: str):
@@ -49,12 +52,15 @@ class ForgotPasswordView(MethodView):
 
             branding_data = self.branding_service.get_company_branding(company_short_name)
             email = request.form.get('email')
+            # The sign-in page that sent the person here, when it is not the company home.
+            next_target = _normalize_safe_next_target(request.form.get("next") or request.args.get("next"))
 
             # create a safe token and url for it
             token = self.serializer.dumps(email, salt='password-reset')
             reset_url = url_for('change_password',
                                 company_short_name=company_short_name,
-                                token=token, _external=True)
+                                token=token, _external=True,
+                                **({"next": next_target} if next_target else {}))
 
             response = self.profile_service.forgot_password(
                         company_short_name=company_short_name,
@@ -65,9 +71,12 @@ class ForgotPasswordView(MethodView):
                     'forgot_password.html',
                     company_short_name=company_short_name,
                     branding=branding_data,
+                    next=next_target,
                     form_data={"email": email}), 400
 
             flash(self.i18n_service.t('flash_messages.forgot_password_success'), 'success')
+            if next_target:
+                return redirect(next_target)
             lang = request.args.get("lang", "en")
             return redirect(url_for('home', company_short_name=company_short_name, lang=lang))
 

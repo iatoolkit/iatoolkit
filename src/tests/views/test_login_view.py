@@ -289,6 +289,14 @@ class TestLoginView:
         assert mock_render.call_args[0][0] == "home_hosted_default.html"
         assert mock_render.call_args[1]["company_short_name"] == self.company_short_name
 
+    @patch("iatoolkit.views.login_view.demo_entry", return_value={"name": "Banco"})
+    @patch("iatoolkit.views.login_view.render_template", return_value="HOSTED")
+    def test_failed_login_in_a_demo_still_says_who_it_is_for(self, mock_render, _demo):
+        self.auth_service.login_local_user.return_value = {"success": False, "message": "Invalid credentials"}
+        self.utility.get_company_template.return_value = None
+        self.client.post(f"/{self.company_short_name}/login", data={"email": self.email, "password": "x"})
+        assert mock_render.call_args[1]["demo"] == {"name": "Banco"}
+
     @patch("iatoolkit.views.login_view.render_template")
     def test_failed_login_renders_the_sign_in_for_a_company_without_home(self, mock_render):
         """Maxxa has no home page of its own: a failed login shows its sign-in again, not an error."""

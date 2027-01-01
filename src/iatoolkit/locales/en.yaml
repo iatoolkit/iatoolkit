@@ -3159,7 +3159,7 @@ errors:
     file_not_exist: "File not found"
     path_is_not_a_file: "The path does not correspond to a file"
     file_validation_error: "Error validating file"
-    user_not_authorized: "user is not authorized for this company"
+    user_not_authorized: "This account has no access to this space."
     account_not_verified: "Your account has not been verified. Please check your email."
     context_rebuild_failed: "Company context rebuild failed."
     agent_context_failed: "The context of agent '{prompt_name}' could not be prepared, so it was not run. Try again; if it keeps failing, tell your administrator."

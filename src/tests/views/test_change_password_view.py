@@ -100,6 +100,8 @@ class TestChangePasswordView:
 
             mock_render_template.assert_called_once_with(
                 "forgot_password.html",
+                company_short_name='test_company',
+                next=None,
                 branding={},
             )
             assert response.status_code == 200
@@ -120,6 +122,7 @@ class TestChangePasswordView:
                 branding={},
                 company_short_name='test_company',
                 token="valid_token",
+                next=None,
                 email="valid@email.com"
             )
             assert response.status_code == 200
@@ -144,6 +147,7 @@ class TestChangePasswordView:
             company=self.test_company,
             branding={},
             company_short_name='test_company',
+            next=None,
         )
         assert response.status_code == 200
 
@@ -172,9 +176,20 @@ class TestChangePasswordView:
             branding={},
             company_short_name='test_company',
                 form_data={"temp_code": "123456", "new_password": "password123", "confirm_password": "password456"},
-                token='valid_token'
+                token='valid_token',
+                next=None
             )
         assert response.status_code == 400
+
+    @pytest.mark.parametrize("asked, where", [
+        ("/portal/login", "/portal/login"), ("//other.example", "/test_company/")])
+    @patch("iatoolkit.views.change_password_view.URLSafeTimedSerializer")
+    def test_it_goes_back_to_the_sign_in_page_it_came_from(self, _serializer, asked, where):
+        self.profile_service.change_password.return_value = {'message': 'password changed'}
+        response = self.client.post("/test_company/change_password/valid_token",
+                                    data={"temp_code": "1", "new_password": "a", "confirm_password": "a",
+                                          "next": asked})
+        assert response.location == where
 
     @patch("iatoolkit.views.change_password_view.URLSafeTimedSerializer")
     def test_post_ok(self, mock_serializer_class):

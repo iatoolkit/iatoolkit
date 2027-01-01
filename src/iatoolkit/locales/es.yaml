@@ -3178,7 +3178,7 @@ errors:
     file_not_exist : "Archivo no encontrado"
     path_is_not_a_file : "La ruta no corresponde a un archivo"
     file_validation_error : "Error validando archivo"
-    user_not_authorized: "Usuario no esta autorizado para esta empresa"
+    user_not_authorized: "Esta cuenta no tiene acceso a este espacio."
     account_not_verified: "Tu cuenta no ha sido verificada. Por favor, revisa tu correo."
     context_rebuild_failed: "No se pudo reconstruir el contexto de la empresa."
     agent_context_failed: "No se pudo preparar el contexto del agente '{prompt_name}', por lo que no se ejecutó. Intenta de nuevo; si sigue fallando, avisa a tu administrador."

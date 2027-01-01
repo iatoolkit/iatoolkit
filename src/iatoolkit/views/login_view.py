@@ -23,7 +23,7 @@ import logging
 import secrets
 from urllib.parse import urlparse
 from iatoolkit.common import access
-from iatoolkit.common.demo_entry import chat_welcome
+from iatoolkit.common.demo_entry import chat_welcome, demo_entry
 from iatoolkit.common.user_errors import unexpected_error_message
 
 
@@ -115,6 +115,7 @@ class LoginView(BaseLoginView):
                     "home_hosted_default.html" if hosted else "home_default.html",
                     company_short_name=company_short_name,
                     company=company,
+                    demo=demo_entry(company),
                     branding=branding_data,
                     form_data={"email": email},
                     **login_context,
