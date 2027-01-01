@@ -194,3 +194,12 @@ class TestGlobalLoginView:
         self.client.get("/auth/login/google?failure_next=https://evil.example/login")
 
         assert "failure_target" not in mock_state_store.save.call_args.args[-1]
+
+    @pytest.mark.parametrize("target", ["/https://evil.example", "/ https://evil.example", "/javascript:alert(1)"])
+    def test_an_address_hidden_in_a_path_stays_on_the_site(self, target):
+        self.auth_service.login_global_local_user.return_value = {"success": True, "user_identifier": "a@b.c"}
+
+        resp = self.client.post("/auth/login", data={"email": "a@b.c", "password": "x", "next": target})
+
+        assert resp.status_code == 302
+        assert resp.headers["Location"].startswith(("/", "http://localhost/"))

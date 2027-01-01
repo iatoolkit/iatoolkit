@@ -15,7 +15,6 @@ back is trusted to name the company.
 """
 
 import logging
-from urllib.parse import urljoin
 
 from flask import flash, redirect, render_template, request, url_for
 from flask.views import MethodView
@@ -35,7 +34,7 @@ from iatoolkit.services.profile_service import ProfileService
 from iatoolkit.services.prompt_service import PromptService
 from iatoolkit.services.query_service import QueryService
 from iatoolkit.views.base_login_view import BaseLoginView
-from iatoolkit.views.login_view import _normalize_safe_next_target
+from iatoolkit.views.login_view import _normalize_safe_next_target, _url_on_this_site
 
 STATE_NAMESPACE = "sso"
 
@@ -152,7 +151,7 @@ class SsoLoginCallbackView(BaseLoginView):
             return redirect(home)
 
         if next_target:
-            return redirect(urljoin(request.url_root, next_target.lstrip('/')))
+            return redirect(_url_on_this_site(next_target))
 
         try:
             return self._handle_login_path(

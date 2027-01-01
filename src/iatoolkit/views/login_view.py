@@ -21,7 +21,7 @@ from iatoolkit.views.base_login_view import BaseLoginView
 from iatoolkit.common.util import Utility
 import logging
 import secrets
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 from iatoolkit.common import access
 from iatoolkit.common.demo_entry import chat_welcome
 from iatoolkit.common.user_errors import unexpected_error_message
@@ -39,7 +39,7 @@ def _failure_redirect(company_short_name: str, lang: str, failure_target: str | 
     on a home the person never saw.
     """
     if failure_target:
-        return redirect(urljoin(request.url_root, failure_target.lstrip('/')))
+        return redirect(_url_on_this_site(failure_target))
     return redirect(url_for('home', company_short_name=company_short_name, lang=lang))
 
 
@@ -56,6 +56,12 @@ def _normalize_safe_next_target(raw_target: str | None) -> str | None:
     if target.startswith("//"):
         return None
     return target
+
+
+def _url_on_this_site(target: str) -> str:
+    """The absolute address of a normalized target. Joined as text: `urljoin` reads a path
+    like `/https://other.example` as another site once its slash is gone."""
+    return request.url_root.rstrip('/') + target
 
 
 class LoginView(BaseLoginView):
@@ -260,7 +266,7 @@ class GoogleLoginCallbackView(BaseLoginView):
             _external=True,
         )
         welcome_url = (
-            urljoin(request.url_root, next_target.lstrip('/'))
+            _url_on_this_site(next_target)
             if next_target
             else url_for(
                 'home',
@@ -290,7 +296,7 @@ class GoogleLoginCallbackView(BaseLoginView):
             return _failure_redirect(company_short_name, current_lang, failure_target)
 
         if next_target:
-            redirect_target = urljoin(request.url_root, next_target.lstrip('/'))
+            redirect_target = _url_on_this_site(next_target)
             logging.info(
                 "Google login callback redirecting to next target. company=%s next_target=%s "
                 "redirect_uri=%s welcome_url=%s location=%s",
@@ -356,13 +362,13 @@ class GoogleLoginCallbackView(BaseLoginView):
 def _global_failure_redirect(lang: str, next_target: str | None, failure_target: str | None):
     """Where a company-less sign-in that failed goes: the page that asked for it, else its own."""
     if failure_target:
-        return redirect(urljoin(request.url_root, failure_target.lstrip('/')))
+        return redirect(_url_on_this_site(failure_target))
     return redirect(url_for('global_login', lang=lang, next=next_target))
 
 
 def _global_login_destination(next_target: str | None, lang: str) -> str:
     if next_target:
-        return urljoin(request.url_root, next_target.lstrip('/'))
+        return _url_on_this_site(next_target)
     return url_for('root_redirect', lang=lang)
 
 
