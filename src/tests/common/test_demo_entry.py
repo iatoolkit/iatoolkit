@@ -7,9 +7,9 @@ from iatoolkit.common.demo_entry import chat_welcome, demo_entry
 NOW = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
 
-def company(name="Banco Andino", service_model="demo", ends="2027-01-31T23:59:59+00:00"):
+def company(name="Banco Andino", service_model="demo", ends="2027-01-31T23:59:59+00:00", **parameters):
     return SimpleNamespace(short_name="banco_andino", name=name, service_model=service_model,
-                           parameters={"access_expires_at": ends})
+                           parameters={"access_expires_at": ends, **parameters})
 
 
 def config(content):
@@ -27,8 +27,9 @@ def test_a_demo_carries_the_name_of_its_prospect_and_its_last_day():
 
 
 def test_a_demo_kept_to_be_shown_is_for_nobody_and_does_not_say_a_far_end():
-    assert demo_entry(company("Financiera Puelmar (demo)", ends="2028-12-31T23:59:59"), NOW) == {
-        "name": "Financiera Puelmar", "has_prospect": False, "ends_on": None}
+    for shown in (company("Financiera Puelmar", ends="2028-12-31T23:59:59", demo_showcase=True),
+                  company("Financiera Puelmar (demo)", ends="2028-12-31T23:59:59")):
+        assert demo_entry(shown, NOW) == {"name": "Financiera Puelmar", "has_prospect": False, "ends_on": None}
 
 
 def test_a_customer_is_not_a_demo():

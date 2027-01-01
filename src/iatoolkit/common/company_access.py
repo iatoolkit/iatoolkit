@@ -21,6 +21,10 @@ from iatoolkit.repositories.models import ServiceModel
 #: ISO date-time in UTC. Read for demos only: whatever it says, a customer is never cut.
 ACCESS_EXPIRES_AT = "access_expires_at"
 
+#: True for a demo of the made-up company itself, kept to be shown by whoever sells. Any
+#: other demo carries the name of the prospect it was made for.
+DEMO_SHOWCASE = "demo_showcase"
+
 #: Keys of ``Company.parameters`` that the platform writes. The rest mirrors the
 #: ``parameters`` section of company.yaml, which is copied over on every load: these
 #: survive that copy, and the file cannot set them for a company that already exists.
@@ -28,6 +32,7 @@ PLATFORM_PARAMETERS = frozenset({
     ACCESS_EXPIRES_AT,
     "billing_terms_required",
     "demo_industry",
+    DEMO_SHOWCASE,
     "runtime_guard",
 })
 
