@@ -186,6 +186,9 @@ def use_a_tool_twice(api):
         assert response.status in ("tool_calls", "completed")
         assert callbacks.text == response.output_text
         assert response.usage.input_tokens > 0 and response.usage.output_tokens > 0
+        # Every provider says how much of the input came from its cache, and it is part of the input.
+        assert response.usage.cached_input_tokens is not None
+        assert 0 <= response.usage.cached_input_tokens <= response.usage.input_tokens
         if not response.output:
             break
         reasoned = reasoned or bool(response.reasoning_details or response.reasoning_content)

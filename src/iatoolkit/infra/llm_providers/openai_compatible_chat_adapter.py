@@ -824,6 +824,7 @@ class OpenAICompatibleChatAdapter:
             input_tokens=getattr(getattr(response, "usage", None), "prompt_tokens", 0) or 0,
             output_tokens=getattr(getattr(response, "usage", None), "completion_tokens", 0) or 0,
             total_tokens=getattr(getattr(response, "usage", None), "total_tokens", 0) or 0,
+            **Usage.cache_details(getattr(getattr(response, "usage", None), "prompt_tokens_details", None)),
         )
 
         reasoning_content, reasoning_details = self._extract_reasoning_from_message(message)

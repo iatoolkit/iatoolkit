@@ -309,6 +309,7 @@ class TestResponse:
         assert response.reasoning_content == "pienso"
         assert response.reasoning_details == [thinking("pienso")]
         assert (response.usage.input_tokens, response.usage.total_tokens) == (960, 965)
+        assert (response.usage.cached_input_tokens, response.usage.cache_write_tokens) == (900, 50)
 
     @pytest.mark.parametrize("stop_reason, status", [
         ("max_tokens", "incomplete"), ("model_context_window_exceeded", "incomplete"), ("refusal", "refusal")])

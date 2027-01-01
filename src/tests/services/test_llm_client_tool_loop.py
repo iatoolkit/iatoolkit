@@ -361,6 +361,37 @@ class TestTokenUsageRecording(_LLMClientFixture):
         assert stats["request_source"] == "chat_ui"
         assert self._stored_query().valid_response is False
 
+        assert [call["round"] for call in stats["model_calls"]] == [1, 2]
+
+    def test_each_model_call_is_recorded_with_its_cache(self):
+        self.dispatcher.dispatch.return_value = {"ok": True}
+        first = _tool_response('r1', ('c1', 'search', '{}'), ('c2', 'search', '{}'))
+        first.usage = Usage(1000, 5, 1005, cached_input_tokens=0, cache_write_tokens=900)
+        last = _final_response()
+        last.usage = Usage(1200, 50, 1250, cached_input_tokens=900, cache_write_tokens=0)
+        self.proxy.create_response.side_effect = [first, last]
+
+        stats = self._invoke()['stats']
+
+        calls = [{key: value for key, value in call.items() if key != "ms"} for call in stats["model_calls"]]
+        assert calls == [
+            {"round": 1, "input_tokens": 1000, "output_tokens": 5,
+             "cached_input_tokens": 0, "cache_write_tokens": 900, "tool_calls": 2},
+            {"round": 2, "input_tokens": 1200, "output_tokens": 50,
+             "cached_input_tokens": 900, "cache_write_tokens": 0, "tool_calls": 0},
+        ]
+        assert all(isinstance(call["ms"], int) for call in stats["model_calls"])
+        # The totals keep their meaning: the cache is part of the input.
+        assert (stats["input_tokens"], stats["cached_input_tokens"], stats["cache_write_tokens"]) == (2200, 900, 900)
+
+    def test_a_provider_that_reports_no_cache_leaves_it_out(self):
+        self.proxy.create_response.return_value = _final_response()
+
+        stats = self._invoke()['stats']
+
+        assert "cached_input_tokens" not in stats
+        assert "cached_input_tokens" not in stats["model_calls"][0]
+
     def test_failure_on_the_first_call_records_no_usage(self):
         self.proxy.create_response.side_effect = RuntimeError("invalid api key")
 

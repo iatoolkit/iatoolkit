@@ -375,6 +375,9 @@ class llmClient:
         tool_loop_stop_reason = None
         company_id = getattr(company, "id", None)
         model_round = 0
+        # One entry per model call, for stats["model_calls"]: the totals of a
+        # turn do not say which round was expensive or slow.
+        model_calls: List[Dict[str, Any]] = []
         # The model call in flight, for the usage of a turn stopped halfway (BL-023).
         round_state: Dict[str, Any] = {}
         # What a live turn looked like to the person, recorded in stats["stream"].
@@ -427,6 +430,7 @@ class llmClient:
                     initial_tool_choice = None
 
                 model_round += 1
+                call_started_at = time.time()
                 response = self._create_round_response(
                     event_sink,
                     model_round,
@@ -447,6 +451,7 @@ class llmClient:
                     telemetry_request=telemetry_request,
                     telemetry_execution=telemetry_execution,
                 )
+                model_calls.append(self._model_call_stats(model_round, response, call_started_at))
                 history_messages.extend(self._build_history_messages_from_response(response))
                 stats = self.get_stats(response)
 
@@ -706,6 +711,7 @@ class llmClient:
 
                 raise_if_cancelled(event_sink)
                 model_round += 1
+                call_started_at = time.time()
                 response = self._create_round_response(
                     event_sink,
                     model_round,
@@ -726,6 +732,7 @@ class llmClient:
                     telemetry_request=telemetry_request,
                     telemetry_execution=telemetry_execution,
                 )
+                model_calls.append(self._model_call_stats(model_round, response, call_started_at))
                 history_messages.extend(self._build_history_messages_from_response(response))
                 stats_fcall = self.add_stats(stats_fcall, self.get_stats(response))
 
@@ -739,6 +746,7 @@ class llmClient:
             stats['model'] = model
 
             combined_stats = self.add_stats(stats, stats_fcall)
+            combined_stats["model_calls"] = model_calls
             combined_stats["tool_call_count"] = len(f_calls)
             combined_stats["tool_time_ms_total"] = int(round(f_call_time * 1000))
             combined_stats["tool_round_count"] = tool_round_count
@@ -869,6 +877,8 @@ class llmClient:
                 tool_round_count=tool_round_count,
                 tool_error_count=tool_error_count,
             )
+            if model_calls:
+                cancelled_stats["model_calls"] = model_calls
             if stream_metrics is not None:
                 cancelled_stats["stream"] = stream_metrics.as_stats()
             query = LLMQuery(user_identifier=user_identifier,
@@ -926,6 +936,8 @@ class llmClient:
                     tool_round_count=tool_round_count,
                     tool_error_count=tool_error_count,
                 )
+                if error_stats:
+                    error_stats["model_calls"] = model_calls
 
             # log the error in the llm_query table
             query = LLMQuery(user_identifier=user_identifier,
@@ -1926,12 +1938,35 @@ class llmClient:
         stats_dict = {
             "input_tokens": response.usage.input_tokens,
             "output_tokens": response.usage.output_tokens,
-            "total_tokens": response.usage.total_tokens
+            "total_tokens": response.usage.total_tokens,
+            **self._cache_stats(response.usage),
         }
         provider_stats = self._build_provider_stats(getattr(response, "provider_metadata", None))
         if provider_stats:
             stats_dict.update(provider_stats)
         return stats_dict
+
+    #: Parts of `input_tokens` the providers price apart. Absent when the
+    #: provider does not report them.
+    CACHE_STATS_KEYS = ("cached_input_tokens", "cache_write_tokens")
+
+    @classmethod
+    def _cache_stats(cls, usage) -> dict:
+        figures = {key: getattr(usage, key, None) for key in cls.CACHE_STATS_KEYS}
+        return {key: value for key, value in figures.items() if isinstance(value, int)}
+
+    @classmethod
+    def _model_call_stats(cls, model_round: int, response, started_at: float) -> dict:
+        """What one model call of the turn consumed and how long it took."""
+        usage = response.usage
+        return {
+            "round": model_round,
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            **cls._cache_stats(usage),
+            "ms": int(round((time.time() - started_at) * 1000)),
+            "tool_calls": sum(1 for item in (response.output or []) if item.type == "function_call"),
+        }
 
     @staticmethod
     def _build_provider_stats(provider_metadata: dict | None) -> dict:
@@ -1985,6 +2020,9 @@ class llmClient:
             "output_tokens": (stats1.get('output_tokens') or 0) + (stats2.get('output_tokens') or 0),
             "total_tokens": (stats1.get('total_tokens') or 0) + (stats2.get('total_tokens') or 0),
         }
+        for key in llmClient.CACHE_STATS_KEYS:
+            if key in stats1 or key in stats2:
+                stats_dict[key] = (stats1.get(key) or 0) + (stats2.get(key) or 0)
         provider_calls = []
         for stats in (stats1, stats2):
             for provider_call in stats.get("provider_calls") or []:

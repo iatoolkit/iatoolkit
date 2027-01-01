@@ -610,6 +610,8 @@ class AnthropicAdapter:
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 total_tokens=input_tokens + output_tokens,
+                cached_input_tokens=usage.cache_read_input_tokens or 0,
+                cache_write_tokens=usage.cache_creation_input_tokens or 0,
             ),
             reasoning_content="\n".join(reasoning_fragments),
             reasoning_details=reasoning_details or None,
