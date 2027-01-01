@@ -23,6 +23,7 @@ import logging
 import secrets
 from urllib.parse import urljoin, urlparse
 from iatoolkit.common import access
+from iatoolkit.common.demo_entry import chat_welcome
 from iatoolkit.common.user_errors import unexpected_error_message
 
 
@@ -520,6 +521,7 @@ class FinalizeContextView(MethodView):
                 branding=branding_data,
                 prompts=prompts,
                 onboarding_cards=onboarding_cards,
+                welcome=chat_welcome(self.config_service, company, (session_info or {}).get('profile')),
                 js_translations=js_translations,
                 redeem_token=token,
                 llm_default_model=default_llm_model,

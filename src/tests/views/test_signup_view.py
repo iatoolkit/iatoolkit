@@ -101,6 +101,7 @@ class TestSignupView:
             'signup.html',
             company_short_name='test_company',
             branding=self.branding_service.get_company_branding.return_value,
+            demo=None,
             lang='en',
             form_token='form-token',
         )
@@ -179,6 +180,7 @@ class TestSignupView:
             'signup.html',
             company_short_name='test_company',
             branding=self.branding_service.get_company_branding.return_value,
+            demo=None,
             form_data=form_data,
             form_token='form-token',
             lang=None

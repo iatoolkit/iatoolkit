@@ -395,12 +395,23 @@ ui:
   chat:
     drop_files: "Suelta los archivos para adjuntarlos"
     welcome_message: "¡Hola! ¿En qué te puedo ayudar hoy?"
+    welcome_hello: "Hola, {name}."
+    welcome_start: "Parte por una de estas preguntas"
+    welcome_more: "Ver más preguntas"
     input_placeholder: "Escribe aquí..."
     choose_agent: "Elegir un agente"
     agent: "Agente"
     run_agent: "Ejecutar"
     remove_agent: "Quitar el agente"
     init_context: "Inicializando el contexto de la IA ..."
+
+  # What a demo says of itself before and after signing in.
+  demo:
+    title: "Demo para {name}"
+    made_up: "Los datos son inventados: nada de lo que ves es de {name}."
+    home: "Un espacio con los datos de una empresa ficticia, para que hagas tus propias preguntas. Entra con tu correo y tu clave."
+    open_until: "Disponible hasta el {day} de {month} de {year}."
+    months: "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre"
 
   account:
     menu: "Tu cuenta"
@@ -3198,6 +3209,12 @@ flash_messages:
 
 # Claves específicas para JavaScript
 js_messages:
+  help_questions: "Preguntas de ejemplo"
+  help_data: "Datos disponibles"
+  help_practices: "Buenas prácticas"
+  help_limits: "Alcances y límites"
+  help_can: "Puede hacer:"
+  help_cannot: "No puede hacer:"
   receipt_tools_one: "1 tool"
   receipt_errors_one: "1 error"
   receipt_decimal_separator: ","

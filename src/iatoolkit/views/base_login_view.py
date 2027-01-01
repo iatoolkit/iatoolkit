@@ -19,6 +19,7 @@ from iatoolkit.services.jwt_service import JWTService
 from iatoolkit.repositories.models import Company
 import logging
 from iatoolkit.common import access
+from iatoolkit.common.demo_entry import chat_welcome
 
 
 class BaseLoginView(MethodView):
@@ -96,6 +97,9 @@ class BaseLoginView(MethodView):
             prompts=prompts,
             branding=branding_data,
             onboarding_cards=onboarding_cards,
+            welcome=chat_welcome(
+                self.config_service, self.profile_service.get_company_by_short_name(company_short_name),
+                self.profile_service.get_current_session_info(company_short_name).get('profile')),
             js_translations=js_translations,
             redeem_token=redeem_token,
             llm_default_model=default_llm_model,

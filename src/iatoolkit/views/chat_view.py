@@ -7,6 +7,7 @@ from iatoolkit.services.configuration_service import ConfigurationService
 from iatoolkit.services.prompt_service import PromptService
 from iatoolkit.services.i18n_service import I18nService
 from iatoolkit.common import access
+from iatoolkit.common.demo_entry import chat_welcome
 from iatoolkit.common.user_errors import unexpected_error_message
 
 class ChatView(MethodView):
@@ -66,6 +67,7 @@ class ChatView(MethodView):
                 prompts=prompts,
                 branding=branding_data,
                 onboarding_cards=onboarding_cards,
+                welcome=chat_welcome(self.config_service, company, session_info.get('profile')),
                 js_translations=js_translations,
                 llm_default_model=default_llm_model,
                 llm_available_models=available_llm_models,

@@ -22,6 +22,12 @@
                 <div class="col-lg-6 col-md-8">
                     <div class="branded-form-container">
                         <h4 class="branded-form-title">{{ t('ui.signup.title') }}</h4>
+                        {% if demo %}
+                        {% import '_demo_entry.html' as entry with context %}
+                        <p class="text-center text-secondary mb-4">
+                            <strong>{{ entry.title(demo) }}</strong>{% if demo.ends_on %}<br>{{ entry.open_until(demo) }}{% endif %}
+                        </p>
+                        {% endif %}
                         {% set methods = login_methods|default({'sso': none, 'google': true, 'password': true}) %}
                         {% if methods.sso %}
                         <a href="{{ url_for('login_sso_start', company_short_name=company_short_name, lang=lang or 'en', login_hint=invited_email) }}"

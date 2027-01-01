@@ -13,6 +13,7 @@ from iatoolkit.services.signup_guard_service import SignupGuardService
 from injector import inject
 from itsdangerous import URLSafeTimedSerializer
 import os
+from iatoolkit.common.demo_entry import demo_entry
 from iatoolkit.common.user_errors import unexpected_error_message
 
 
@@ -68,6 +69,7 @@ class SignupView(MethodView):
         template_context = {
             "company_short_name": company_short_name,
             "branding": branding_data,
+            "demo": demo_entry(company),
             "lang": current_lang,
             "form_token": self.signup_guard_service.issue_form_token(company_short_name),
         }
@@ -141,6 +143,7 @@ class SignupView(MethodView):
                 template_context = {
                     "company_short_name": company_short_name,
                     "branding": branding_data,
+                    "demo": demo_entry(company),
                     "lang": current_lang,
                     "form_token": self.signup_guard_service.issue_form_token(company_short_name),
                     "form_data": {
