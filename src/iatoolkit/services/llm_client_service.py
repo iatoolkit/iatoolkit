@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError, OperationalError
 from iatoolkit.common.company_access import access_expired
 from iatoolkit.common.util import Utility
 from iatoolkit.common.model_registry import ModelRegistry
+from dataclasses import dataclass, field
 from injector import inject
 import time
 import markdown2
@@ -40,6 +41,63 @@ TELEMETRY_MAX_STRING_LENGTH = 1000
 TELEMETRY_MAX_COLLECTION_ITEMS = 20
 TELEMETRY_MAX_DEPTH = 4
 TELEMETRY_REDACTED_VALUE = "[REDACTED]"
+
+
+@dataclass
+class _Turn:
+    """One question to the model, from the first call to the final answer.
+
+    The first block is what the caller asked for; the second, what the turn has
+    so far. It outlives a failure, so what was consumed is recorded anyway.
+    """
+    company: Company
+    user_identifier: str
+    question: str
+    model: str
+    tools: List[dict]
+    text: Dict[str, Any]
+    reasoning: Dict[str, Any]
+    context_history: Optional[List[Dict]]
+    images: list
+    attachments: list  # grows with the files the tools return
+    task_id: Optional[int]
+    execution_metadata: Optional[Dict[str, Any]]
+    request_metadata: Optional[Dict[str, str]]
+    telemetry_request: Optional[Dict[str, Any]]
+    telemetry: Any
+    response_contract: Optional[Dict[str, Any]]
+    execution_trace: Optional[Dict[str, Any]]
+    max_tool_rounds: int
+    event_sink: Optional[ChatEventSink]
+    request_source: str
+    stream_text: bool
+    # What a live turn looked like to the person, recorded in stats["stream"].
+    stream_metrics: Optional[StreamMetrics]
+
+    started_at: float = 0.0
+    response: Any = None
+    input_messages: List[dict] = field(default_factory=list)
+    history_messages: List[dict] = field(default_factory=list)
+    model_round: int = 0
+    # The model call in flight, for the usage of a turn stopped halfway (BL-023).
+    round_state: Dict[str, Any] = field(default_factory=dict)
+    # Token usage of the first model call, and of the ones after the tools.
+    stats: dict = field(default_factory=dict)
+    stats_fcall: dict = field(default_factory=dict)
+    # One entry per model call, for stats["model_calls"]: the totals of a
+    # turn do not say which round was expensive or slow.
+    model_calls: List[Dict[str, Any]] = field(default_factory=list)
+    f_calls: List[dict] = field(default_factory=list)  # the function calls executed by the LLM
+    f_call_time: float = 0
+    parts: List[dict] = field(default_factory=list)  # what the answer shows besides its text: charts, files (BL-025)
+    sql_retry_count: int = 0
+    force_tool_name: Optional[str] = None
+    tool_round_count: int = 0
+    tool_error_count: int = 0
+    consecutive_failed_rounds: int = 0
+    tool_loop_stop_reason: Optional[str] = None
+    query_saved: bool = False
+
 
 class llmClient:
     _llm_clients_cache = {}      # class attribute, for the clients cache
@@ -353,622 +411,608 @@ class llmClient:
 
         self._assert_runtime_not_suspended(company)
 
-        images = images or []
-        attachments = attachments or []
-        active_attachments = list(attachments)
-        f_calls = []  # keep track of the function calls executed by the LLM
-        turn_parts = []  # what the answer shows besides its text: charts, files (BL-025)
-        f_call_time = 0
-        history_messages = []
-        response = None
-        # Token usage of every model call made so far. Kept outside the try so a
-        # failure halfway through the loop still records what was consumed.
-        stats = {}
-        stats_fcall = {}
-        query_saved = False
-        sql_retry_count = 0
-        force_tool_name = None
-        max_tool_rounds = self._resolve_max_tool_rounds(max_tool_rounds)
-        tool_round_count = 0
-        tool_error_count = 0
-        consecutive_failed_rounds = 0
-        tool_loop_stop_reason = None
-        company_id = getattr(company, "id", None)
-        model_round = 0
-        # One entry per model call, for stats["model_calls"]: the totals of a
-        # turn do not say which round was expensive or slow.
-        model_calls: List[Dict[str, Any]] = []
-        # The model call in flight, for the usage of a turn stopped halfway (BL-023).
-        round_state: Dict[str, Any] = {}
-        # What a live turn looked like to the person, recorded in stats["stream"].
-        streams = event_sink is not None and getattr(event_sink, "streams", True) is not False
-        stream_metrics = StreamMetrics() if streams else None
-        # A turn with an output schema answers in JSON: only its progress is
-        # streamed, the final event renders the answer (BL-023).
-        stream_answer_text = not (isinstance(response_contract, dict) and response_contract.get("schema"))
-
         # Resolve per-model defaults and apply overrides (without mutating inputs).
+        max_tool_rounds = self._resolve_max_tool_rounds(max_tool_rounds)
         request_params = self.model_registry.resolve_request_params(
             model=model,
             text=text,
             reasoning=reasoning,
         )
-        text_payload = request_params["text"]
-        reasoning_payload = request_params["reasoning"]
-        telemetry_execution = self.telemetry_service.start_execution(telemetry_request)
-        request_source = str((execution_metadata or {}).get("request_source") or "").strip().lower()
+        streams = event_sink is not None and getattr(event_sink, "streams", True) is not False
+        turn = _Turn(
+            company=company,
+            user_identifier=user_identifier,
+            question=question,
+            model=model,
+            tools=tools,
+            text=request_params["text"],
+            reasoning=request_params["reasoning"],
+            context_history=context_history,
+            images=images or [],
+            attachments=list(attachments or []),
+            task_id=task_id,
+            execution_metadata=execution_metadata,
+            request_metadata=request_metadata,
+            telemetry_request=telemetry_request,
+            telemetry=self.telemetry_service.start_execution(telemetry_request),
+            response_contract=response_contract,
+            execution_trace=execution_trace,
+            max_tool_rounds=max_tool_rounds,
+            event_sink=event_sink,
+            request_source=str((execution_metadata or {}).get("request_source") or "").strip().lower(),
+            # A turn with an output schema answers in JSON: only its progress is
+            # streamed, the final event renders the answer (BL-023).
+            stream_text=not (isinstance(response_contract, dict) and response_contract.get("schema")),
+            stream_metrics=StreamMetrics() if streams else None,
+        )
 
         try:
-            start_time = time.time()
-            # "default": the proxy fills in the company's level, or the platform's.
-            reasoning_mode = str((reasoning_payload or {}).get("effort") or "").strip().lower() or "default"
-            provider = self._describe_llm_provider(company.short_name, model)
-            transport_mode = self.llm_proxy.describe_transport(company.short_name, model)
-            logging.info(
-                (
-                    "calling llm model '%s' with provider '%s'...and %s tokens...and %s images..."
-                    "and %s native attachments...and reasoning mode '%s'...and transport '%s'..."
-                ),
-                model,
-                provider,
-                self.count_tokens(context, context_history),
-                len(images),
-                len(attachments),
-                reasoning_mode,
-                transport_mode,
-            )
-
-            # this is the first call to the LLM on the iteration
-            try:
-                input_messages = [{
-                    "role": "user",
-                    "content": context
-                }]
-
-                initial_tool_choice = tool_choice_override or "auto"
-                if not tools:
-                    initial_tool_choice = None
-
-                model_round += 1
-                call_started_at = time.time()
-                response = self._create_round_response(
-                    event_sink,
-                    model_round,
-                    stream_text=stream_answer_text,
-                    round_state=round_state,
-                    stream_metrics=stream_metrics,
-                    company_short_name=company.short_name,
-                    model=model,
-                    input=input_messages,
-                    context_history=context_history,
-                    tools=tools,
-                    tool_choice=initial_tool_choice,
-                    text=text_payload,
-                    reasoning=reasoning_payload,
-                    images=images,
-                    attachments=active_attachments,
-                    metadata=request_metadata,
-                    telemetry_request=telemetry_request,
-                    telemetry_execution=telemetry_execution,
-                )
-                model_calls.append(self._model_call_stats(model_round, response, call_started_at))
-                history_messages.extend(self._build_history_messages_from_response(response))
-                stats = self.get_stats(response)
-
-            except TurnCancelled:
-                raise
-            except Exception as e:
-                # if the llm api fails: context, api-key, etc
-                # log the error and envolve in our own exception
-                error_message = f"Error calling LLM API: {str(e)}"
-                logging.error(error_message)
-
-                # in case of context error
-                if "context_length_exceeded" in str(e):
-                    error_message = CONTEXT_ERROR_MESSAGE
-
-                raise IAToolkitException(IAToolkitException.ErrorType.LLM_ERROR, error_message)
-
-            while True:
-                pending_tool_calls = [
-                    tool_call for tool_call in (response.output or [])
-                    if tool_call.type == "function_call"
-                ]
-                if not pending_tool_calls:
-                    break           # no more function calls, the answer to send back to llm
-
-                if tool_loop_stop_reason:
-                    # The model was told to answer without tools and asked for
-                    # one anyway (a provider ignored tool_choice='none'). Asking
-                    # again would only loop, so keep whatever text it produced.
-                    logging.warning(
-                        f"[{company.short_name}] model requested tools after the tool loop was "
-                        f"stopped ({tool_loop_stop_reason}); returning its last response."
-                    )
-                    break
-
-                pending_response_history_messages = self._build_history_messages_from_response(response)
-                response_assistant_messages = [
-                    message
-                    for message in pending_response_history_messages
-                    if isinstance(message, dict) and message.get("role") == "assistant"
-                ]
-                if response_assistant_messages:
-                    input_messages.extend(response_assistant_messages)
-
-                if tool_round_count >= max_tool_rounds:
-                    # Budget spent: none of these calls runs. Every call id still
-                    # needs an output, so each one carries the instruction to answer.
-                    tool_loop_stop_reason = "tool_budget_exhausted"
-                    logging.warning(
-                        f"[{company.short_name}] tool budget of {max_tool_rounds} rounds exhausted; "
-                        f"skipping {len(pending_tool_calls)} pending tool call(s) and forcing a final answer."
-                    )
-                    for tool_call in pending_tool_calls:
-                        output = self._serialize_tool_output(
-                            self._build_tool_budget_exhausted_output(tool_call.name, max_tool_rounds)
-                        )
-                        for messages in (input_messages, history_messages):
-                            messages.append({
-                                "type": "function_call_output",
-                                "call_id": tool_call.call_id,
-                                "status": "completed",
-                                "output": output,
-                            })
-                else:
-                    tool_round_count += 1
-                    round_failed_calls = 0
-                    last_tool_output_message = None
-
-                    for tool_call in pending_tool_calls:
-                        raise_if_cancelled(event_sink)
-                        # execute the function call through the dispatcher
-                        fcall_time = time.time()
-                        function_name = tool_call.name
-                        tool_call_id = str(getattr(tool_call, "call_id", "") or "").strip()
-                        tool_span = None
-                        tool_status = None
-                        tool_result_for_telemetry = None
-                        tool_error_message = None
-                        tool_output_type = None
-                        tool_attachments_count = 0
-                        tool_elapsed_seconds = 0.0
-                        tool_native_attachments = []
-                        emit_safely(event_sink, "tool_start", {"call_id": tool_call_id, "name": function_name})
-
-                        try:
-                            args = json.loads(tool_call.arguments)
-                            if not isinstance(args, dict):
-                                raise ValueError("tool arguments must be a JSON object")
-                        except Exception as e:
-                            logging.error(f"[Dispatcher] invalid arguments for tool '{function_name}': {e}")
-                            args = None
-                        logging.debug(f"[Dispatcher] Parsed args = {args}")
-
-                        try:
-                            call_kwargs = dict(args or {})
-                            if images:
-                                call_kwargs["request_images"] = images
-
-                            tool_span = telemetry_execution.start_child_span(
-                                name=f"tool.{function_name}",
-                                span_type="tool",
-                                event=self._build_tool_telemetry_start_event(
-                                    company_short_name=company.short_name,
-                                    function_name=function_name,
-                                    call_id=tool_call_id,
-                                    args=call_kwargs,
-                                    request_source=request_source,
-                                ),
-                            )
-
-                            if args is None:
-                                tool_status = "error"
-                                tool_error_message = (
-                                    f"Los argumentos de '{function_name}' no son un objeto JSON válido."
-                                )
-                                result = self._build_tool_error_output(
-                                    function_name, "INVALID_ARGUMENTS", tool_error_message
-                                )
-                            else:
-                                try:
-                                    result = self.dispatcher.dispatch(
-                                        company_short_name=company.short_name,
-                                        function_name=function_name,
-                                        user_identifier=user_identifier,
-                                        _iat_runtime_source=request_source,
-                                        **call_kwargs
-                                    )
-                                    force_tool_name = None
-                                    tool_status = "completed"
-                                except Exception as e:
-                                    if is_worker_timeout_signal(e):
-                                        raise
-                                    if (isinstance(e, IAToolkitException) and
-                                            e.error_type in self.SQL_RETRY_ERROR_TYPES and
-                                            sql_retry_count < self.MAX_SQL_RETRIES):
-                                        sql_retry_count += 1
-                                        sql_query_with_error = args.get('query', 'No se pudo extraer la consulta.')
-                                        original_db_error = str(e.__cause__) if e.__cause__ else str(e)
-
-                                        # The model wrote SQL that failed and gets a chance to fix
-                                        # it: an expected path, so INFO, with the error that caused
-                                        # it. If the corrected query fails too, that failure goes
-                                        # through the dispatch-error branch below, as a WARNING.
-                                        logging.info(
-                                            "[%s] Error de SQL en '%s', se pide al LLM que lo corrija "
-                                            "(intento %s/%s): %s",
-                                            company.short_name,
-                                            function_name,
-                                            sql_retry_count,
-                                            self.MAX_SQL_RETRIES,
-                                            " ".join(original_db_error.split())[:500],
-                                        )
-                                        result = self._create_sql_retry_prompt(function_name, sql_query_with_error, original_db_error)
-
-                                        # force the next call to be this function
-                                        force_tool_name = function_name
-                                        tool_status = "retry_generated"
-                                    else:
-                                        # The model gets the error back and decides: fix the
-                                        # arguments, try another tool, or tell the user.
-                                        error_type = (
-                                            e.error_type.name if isinstance(e, IAToolkitException)
-                                            else type(e).__name__
-                                        )
-                                        tool_status = "error"
-                                        tool_error_message = f"error en dispatch para tool '{function_name}': {str(e)}"
-                                        logging.warning(f"[{company.short_name}] {tool_error_message}")
-                                        result = self._build_tool_error_output(function_name, error_type, str(e))
-
-                            if tool_status == "error":
-                                round_failed_calls += 1
-                                tool_error_count += 1
-                            else:
-                                result, tool_native_attachments = self._split_tool_result_and_native_attachments(result)
-                                active_attachments = self._merge_native_attachments(active_attachments, tool_native_attachments)
-                                # A chart (BL-025) travels with the turn; the model reads only its summary.
-                                result, tool_chart = self._split_tool_result_chart(result)
-                                if tool_chart:
-                                    turn_parts.append(tool_chart)
-                                # A file a tool generated is shown as a download card.
-                                tool_file = self._file_part_from_result(function_name, result)
-                                if tool_file:
-                                    turn_parts.append(tool_file)
-                            tool_result_for_telemetry = result
-                            tool_output_type = type(result).__name__
-                            tool_attachments_count = len(tool_native_attachments or [])
-
-                            # add the return value into the list of messages
-                            tool_output_text = self._cap_tool_output(
-                                company.short_name, function_name, self._serialize_tool_output(result))
-                            last_tool_output_message = {
-                                "type": "function_call_output",
-                                "call_id": tool_call.call_id,
-                                "status": "completed",
-                                "output": tool_output_text
-                            }
-                            input_messages.append(last_tool_output_message)
-                            history_messages.append(dict(last_tool_output_message))
-                        finally:
-                            tool_elapsed_seconds = time.time() - fcall_time
-                            telemetry_execution.log_child_span(
-                                tool_span,
-                                self._build_tool_telemetry_finish_event(
-                                    function_name=function_name,
-                                    call_id=tool_call_id,
-                                    status=tool_status,
-                                    elapsed_seconds=tool_elapsed_seconds,
-                                    result=tool_result_for_telemetry,
-                                    error_message=tool_error_message,
-                                    output_type=tool_output_type,
-                                    attachments_count=tool_attachments_count,
-                                ),
-                            )
-                            telemetry_execution.end_child_span(tool_span)
-                            emit_safely(event_sink, "tool_end", {
-                                "call_id": tool_call_id,
-                                "name": function_name,
-                                "ok": tool_status not in (None, "error"),
-                                "ms": int(round(tool_elapsed_seconds * 1000)),
-                            })
-
-                        # log the function call parameters and execution time in secs
-                        elapsed = tool_elapsed_seconds
-                        f_call_identity = {
-                            function_name: args,
-                            'time': f'{elapsed:.1f}',
-                            self.TOOL_CALL_RESULT_KEY: self._tool_call_result(
-                                tool_status,
-                                result,
-                                tokens=self._count_text_tokens(tool_output_text),
-                            ),
-                        }
-                        f_calls.append(f_call_identity)
-                        f_call_time += elapsed
-
-                        logging.info(f"[{company.short_name}] end execution of tool: {function_name} in {elapsed:.1f} secs.")
-
-                    if round_failed_calls == len(pending_tool_calls):
-                        consecutive_failed_rounds += 1
-                    else:
-                        consecutive_failed_rounds = 0
-
-                    if consecutive_failed_rounds >= self.MAX_CONSECUTIVE_FAILED_TOOL_ROUNDS:
-                        tool_loop_stop_reason = "repeated_tool_failures"
-                        logging.warning(
-                            f"[{company.short_name}] {consecutive_failed_rounds} consecutive tool rounds failed; "
-                            f"forcing a final answer without tools."
-                        )
-                        last_tool_output_message["output"] += "\n\n" + self.TOOL_LOOP_FAILURES_NOTICE
-
-                # send results back to the LLM
-                tool_choice_value = "auto"
-                if tool_loop_stop_reason:
-                    tool_choice_value = "none"
-                elif force_tool_name:
-                    tool_choice_value = "required"
-
-                raise_if_cancelled(event_sink)
-                model_round += 1
-                call_started_at = time.time()
-                response = self._create_round_response(
-                    event_sink,
-                    model_round,
-                    stream_text=stream_answer_text,
-                    round_state=round_state,
-                    stream_metrics=stream_metrics,
-                    company_short_name=company.short_name,
-                    model=model,
-                    input=input_messages,
-                    context_history=context_history,
-                    reasoning=reasoning_payload,
-                    tool_choice=tool_choice_value,
-                    tools=tools,
-                    text=text_payload,
-                    images=images,
-                    attachments=active_attachments,
-                    metadata=request_metadata,
-                    telemetry_request=telemetry_request,
-                    telemetry_execution=telemetry_execution,
-                )
-                model_calls.append(self._model_call_stats(model_round, response, call_started_at))
-                history_messages.extend(self._build_history_messages_from_response(response))
-                stats_fcall = self.add_stats(stats_fcall, self.get_stats(response))
-
-            # --- IMAGE PROCESSING ---
-            # before save or respond, upload the images to S3 and clean content_parts
-            self._process_generated_images(response, company.short_name)
-
-            # save the statistices
-            stats['response_time']=int(time.time() - start_time)
-            stats['sql_retry_count'] = sql_retry_count
-            stats['model'] = model
-
-            combined_stats = self.add_stats(stats, stats_fcall)
-            combined_stats["model_calls"] = model_calls
-            combined_stats["tool_call_count"] = len(f_calls)
-            combined_stats["tool_time_ms_total"] = int(round(f_call_time * 1000))
-            combined_stats["tool_round_count"] = tool_round_count
-            combined_stats["tool_error_count"] = tool_error_count
-            # The size of the conversation at the end of the turn: what the last
-            # call read plus what it wrote. Not the sum over rounds, which is what
-            # is billed; this is what the next turn will start from (BL-009).
-            combined_stats["context_tokens"] = self._context_tokens(response)
-            if tool_loop_stop_reason:
-                combined_stats["tool_loop_stop_reason"] = tool_loop_stop_reason
-            if stream_metrics is not None:
-                combined_stats["stream"] = stream_metrics.as_stats()
-            if isinstance(execution_metadata, dict):
-                combined_stats = dict(combined_stats or {})
-                request_source = str(execution_metadata.get("request_source") or "").strip().lower()
-                if request_source:
-                    combined_stats["request_source"] = request_source
-                for key, value in execution_metadata.items():
-                    if key == "request_source":
-                        continue
-                    if value is not None:
-                        combined_stats[key] = self._compact_execution_metadata_for_stats(key, value)
-
-            # decode the LLM response
-            decoded_response = self.decode_response(response)
-            if decoded_response["status"] and not f_calls and self._is_empty_response(response):
-                # Only when no tool ran: a turn that already acted may end
-                # without text, and failing it would invite to repeat the action.
-                logging.warning(f"[{company.short_name}] model '{model}' returned an empty answer.")
-                decoded_response["status"] = False
-                decoded_response["error_message"] = "LLM ERROR empty: el modelo respondió vacío, intenta de nuevo ..."
-            decoded_response = self._apply_response_contract(decoded_response, response_contract)
-            # A model that wrote a ```chart block instead of calling iat_chart
-            # still gets a real chart (BL-025), validated like the tool's.
-            if isinstance(decoded_response.get('answer'), str):
-                decoded_response['answer'], fenced_charts = self._charts_from_fenced_blocks(
-                    decoded_response['answer'])
-                turn_parts.extend(fenced_charts)
-
-            # Extract reasoning from the final response object
-            final_reasoning = getattr(response, 'reasoning_content', '')
-
-            # save the query and response
-            query = LLMQuery(user_identifier=user_identifier,
-                             company_id=company_id,
-                             task_id=task_id,
-                             query=question,
-                             output=decoded_response.get('answer', ''),
-                             valid_response=decoded_response.get('status', False),
-                             response=self.serialize_response(response, decoded_response, parts=turn_parts),
-                             function_calls=f_calls,
-                             stats=combined_stats,
-                             answer_time=stats['response_time'],
-                             **self._execution_trace_columns(execution_trace)
-                             )
-            self.llmquery_repo.add_query(query)
-            query_saved = True
-            telemetry_execution.finalize(
-                query_id=query.id,
-                success=decoded_response.get('status', False),
-                output_payload=self._build_root_telemetry_output(decoded_response),
-                metrics={
-                    "total_tokens": combined_stats.get("total_tokens"),
-                    "response_time": combined_stats.get("response_time"),
-                    "sql_retry_count": combined_stats.get("sql_retry_count"),
-                    "tool_call_count": combined_stats.get("tool_call_count"),
-                    "tool_time_ms_total": combined_stats.get("tool_time_ms_total"),
-                },
-            )
-            telemetry_stats = telemetry_execution.build_stats()
-            if telemetry_stats:
-                query.stats = dict(query.stats or {})
-                query.stats["telemetry"] = telemetry_stats
-                self.llmquery_repo.commit()
-                combined_stats = dict(query.stats or {})
-            logging.info(f"finish llm call in {int(time.time() - start_time)} secs..")
-            if f_calls:
-                logging.info(f"time within the function calls {f_call_time:.1f} secs.")
-
-            result = {
-                'valid_response': decoded_response.get('status', False),
-                'answer': self.format_answer(
-                    decoded_response.get('answer', ''),
-                    execution_metadata=execution_metadata,
-                    parts=turn_parts,
-                ),
-                # What the answer draws besides its text (BL-025): each part has
-                # an id and a kind, and the answer a slot where it goes.
-                'parts': turn_parts,
-                # The answer as the model wrote it, before rendering: what a
-                # conversation keeps and gives back to the model (BL-001).
-                'answer_text': decoded_response.get('answer', '') if isinstance(decoded_response.get('answer'), str) else '',
-                'stats': combined_stats,
-                'answer_format': decoded_response.get('answer_format', ''),
-                'error_message': decoded_response.get('error_message', ''),
-                'additional_data': self._extract_additional_data_payload(decoded_response),
-                'query_id': query.id,
-                'model': model,
-                'reasoning_content': final_reasoning,
-                'content_parts': response.content_parts,
-                'structured_output': decoded_response.get('structured_output'),
-                # The JSON the model returned, even when it did not match a
-                # best-effort schema (structured_output is then None), so callers
-                # that can repair near misses are not left with nothing.
-                'parsed_output': decoded_response.get('parsed_json') if isinstance(decoded_response.get('parsed_json'), dict) else None,
-                # The model's text as it came, before `answer` renders it to HTML:
-                # a bare JSON list (never parsed into parsed_output) is still readable.
-                'output_text': decoded_response.get('output_text'),
-                'schema_valid': decoded_response.get('schema_valid'),
-                'schema_errors': decoded_response.get('schema_errors', []),
-                'schema_mode': decoded_response.get('schema_mode'),
-                'schema_applied': decoded_response.get('schema_applied', False),
-                'history_messages': history_messages,
-            }
-            if getattr(response, 'id', None):
-                result['response_id'] = response.id
-            return result
+            turn.started_at = time.time()
+            self._log_turn_start(turn, context)
+            self._call_model_first(turn, context, tool_choice_override)
+            self._run_tool_loop(turn)
+            return self._finish_turn(turn)
         except TurnCancelled:
-            # The person stopped the turn (BL-023): what was consumed is
-            # recorded, and the caller keeps the turn out of the history.
-            cancelled_stats = self._build_cancelled_usage_stats(
-                stats=stats,
-                stats_fcall=stats_fcall,
-                round_state=round_state,
-                model=model,
-                execution_metadata=execution_metadata,
-                tool_call_count=len(f_calls),
-                tool_round_count=tool_round_count,
-                tool_error_count=tool_error_count,
-            )
-            if model_calls:
-                cancelled_stats["model_calls"] = model_calls
-            if stream_metrics is not None:
-                cancelled_stats["stream"] = stream_metrics.as_stats()
-            query = LLMQuery(user_identifier=user_identifier,
-                             company_id=company_id,
-                             task_id=task_id,
-                             query=question,
-                             output=self.TURN_CANCELLED_OUTPUT,
-                             response={},
-                             valid_response=False,
-                             function_calls=f_calls,
-                             stats=cancelled_stats,
-                             **self._execution_trace_columns(execution_trace)
-                             )
-            self.llmquery_repo.add_query(query)
-            telemetry_execution.finalize(
-                query_id=query.id,
-                success=False,
-                error_message=self.TURN_CANCELLED_OUTPUT,
-            )
-            logging.info(
-                "[%s] turn cancelled by the user after %s model call(s) and %s tool call(s).",
-                company.short_name, model_round, len(f_calls),
-            )
+            self._record_cancelled_turn(turn)
             raise
         except SQLAlchemyError as db_error:
             # rollback
             self.llmquery_repo.session.rollback()
-            telemetry_execution.finalize(
+            turn.telemetry.finalize(
                 success=False,
                 error_message=str(db_error),
             )
             logging.error(f"Error de base de datos: {str(db_error)}")
             raise db_error
         except OperationalError as e:
-            telemetry_execution.finalize(
+            turn.telemetry.finalize(
                 success=False,
                 error_message=str(e),
             )
             logging.error(f"Operational error: {str(e)}")
             raise e
         except Exception as e:
-            error_message= str(e)
+            error_message = self._record_failed_turn(turn, e)
+            raise IAToolkitException(IAToolkitException.ErrorType.LLM_ERROR, error_message)
 
-            # The calls that succeeded before the failure were paid for: record
-            # them, unless the success row already did (a failure after it was
-            # saved would otherwise count the same tokens twice).
-            error_stats = {}
-            if not query_saved:
-                error_stats = self._build_partial_usage_stats(
-                    stats=stats,
-                    stats_fcall=stats_fcall,
-                    model=model,
-                    execution_metadata=execution_metadata,
-                    tool_call_count=len(f_calls),
-                    tool_round_count=tool_round_count,
-                    tool_error_count=tool_error_count,
-                )
-                if error_stats:
-                    error_stats["model_calls"] = model_calls
+    def _log_turn_start(self, turn: _Turn, context: str):
+        # "default": the proxy fills in the company's level, or the platform's.
+        reasoning_mode = str((turn.reasoning or {}).get("effort") or "").strip().lower() or "default"
+        provider = self._describe_llm_provider(turn.company.short_name, turn.model)
+        transport_mode = self.llm_proxy.describe_transport(turn.company.short_name, turn.model)
+        logging.info(
+            (
+                "calling llm model '%s' with provider '%s'...and %s tokens...and %s images..."
+                "and %s native attachments...and reasoning mode '%s'...and transport '%s'..."
+            ),
+            turn.model,
+            provider,
+            self.count_tokens(context, turn.context_history),
+            len(turn.images),
+            len(turn.attachments),
+            reasoning_mode,
+            transport_mode,
+        )
 
-            # log the error in the llm_query table
-            query = LLMQuery(user_identifier=user_identifier,
-                             company_id=company_id,
-                             task_id=task_id,
-                             query=question,
-                             output=error_message,
-                             response={},
-                             valid_response=False,
-                             function_calls=f_calls,
-                             stats=error_stats,
-                             **self._execution_trace_columns(execution_trace)
-                             )
-            self.llmquery_repo.add_query(query)
-            telemetry_execution.finalize(
-                query_id=query.id,
-                success=False,
-                error_message=error_message,
-            )
-            telemetry_stats = telemetry_execution.build_stats()
-            if telemetry_stats:
-                query.stats = {**error_stats, "telemetry": telemetry_stats}
-                self.llmquery_repo.commit()
+    def _call_model_first(self, turn: _Turn, context: str, tool_choice_override: Optional[str]):
+        """The turn's first model call: its failure is the provider's, and is reported as such."""
+        try:
+            turn.input_messages = [{
+                "role": "user",
+                "content": context
+            }]
+            tool_choice = tool_choice_override or "auto"
+            if not turn.tools:
+                tool_choice = None
+
+            self._call_model(turn, tool_choice)
+            turn.stats = self.get_stats(turn.response)
+        except TurnCancelled:
+            raise
+        except Exception as e:
+            # if the llm api fails: context, api-key, etc
+            # log the error and envolve in our own exception
+            error_message = f"Error calling LLM API: {str(e)}"
+            logging.error(error_message)
 
             # in case of context error
             if "context_length_exceeded" in str(e):
                 error_message = CONTEXT_ERROR_MESSAGE
-            elif "string_above_max_length" in str(e):
-                error_message = 'La respuesta es muy extensa, trata de filtrar/restringuir tu consulta'
 
             raise IAToolkitException(IAToolkitException.ErrorType.LLM_ERROR, error_message)
+
+    def _call_model(self, turn: _Turn, tool_choice: Optional[str]):
+        """One model call with everything the turn has so far; its answer stays in the turn."""
+        turn.model_round += 1
+        call_started_at = time.time()
+        turn.response = self._create_round_response(
+            turn.event_sink,
+            turn.model_round,
+            stream_text=turn.stream_text,
+            round_state=turn.round_state,
+            stream_metrics=turn.stream_metrics,
+            company_short_name=turn.company.short_name,
+            model=turn.model,
+            input=turn.input_messages,
+            context_history=turn.context_history,
+            tools=turn.tools,
+            tool_choice=tool_choice,
+            text=turn.text,
+            reasoning=turn.reasoning,
+            images=turn.images,
+            attachments=turn.attachments,
+            metadata=turn.request_metadata,
+            telemetry_request=turn.telemetry_request,
+            telemetry_execution=turn.telemetry,
+        )
+        turn.model_calls.append(self._model_call_stats(turn.model_round, turn.response, call_started_at))
+        turn.history_messages.extend(self._build_history_messages_from_response(turn.response))
+
+    def _run_tool_loop(self, turn: _Turn):
+        """Runs the tools the model asks for and calls it again, until it answers without asking."""
+        while True:
+            pending_tool_calls = [
+                tool_call for tool_call in (turn.response.output or [])
+                if tool_call.type == "function_call"
+            ]
+            if not pending_tool_calls:
+                break           # no more function calls, the answer to send back to llm
+
+            if turn.tool_loop_stop_reason:
+                # The model was told to answer without tools and asked for
+                # one anyway (a provider ignored tool_choice='none'). Asking
+                # again would only loop, so keep whatever text it produced.
+                logging.warning(
+                    f"[{turn.company.short_name}] model requested tools after the tool loop was "
+                    f"stopped ({turn.tool_loop_stop_reason}); returning its last response."
+                )
+                break
+
+            turn.input_messages.extend(
+                message
+                for message in self._build_history_messages_from_response(turn.response)
+                if isinstance(message, dict) and message.get("role") == "assistant"
+            )
+
+            if turn.tool_round_count >= turn.max_tool_rounds:
+                self._skip_tools_over_budget(turn, pending_tool_calls)
+            else:
+                self._run_tool_round(turn, pending_tool_calls)
+
+            # send results back to the LLM
+            tool_choice = "auto"
+            if turn.tool_loop_stop_reason:
+                tool_choice = "none"
+            elif turn.force_tool_name:
+                tool_choice = "required"
+
+            raise_if_cancelled(turn.event_sink)
+            self._call_model(turn, tool_choice)
+            turn.stats_fcall = self.add_stats(turn.stats_fcall, self.get_stats(turn.response))
+
+    def _skip_tools_over_budget(self, turn: _Turn, pending_tool_calls: list):
+        """Budget spent: none of these calls runs. Every call id still needs an
+        output, so each one carries the instruction to answer."""
+        turn.tool_loop_stop_reason = "tool_budget_exhausted"
+        logging.warning(
+            f"[{turn.company.short_name}] tool budget of {turn.max_tool_rounds} rounds exhausted; "
+            f"skipping {len(pending_tool_calls)} pending tool call(s) and forcing a final answer."
+        )
+        for tool_call in pending_tool_calls:
+            output = self._serialize_tool_output(
+                self._build_tool_budget_exhausted_output(tool_call.name, turn.max_tool_rounds)
+            )
+            self._add_tool_output(turn, tool_call, output)
+
+    @staticmethod
+    def _add_tool_output(turn: _Turn, tool_call, output: str) -> dict:
+        """Adds a tool's output to the next request and to the history; returns the request's copy."""
+        message = {
+            "type": "function_call_output",
+            "call_id": tool_call.call_id,
+            "status": "completed",
+            "output": output,
+        }
+        turn.input_messages.append(message)
+        turn.history_messages.append(dict(message))
+        return message
+
+    def _run_tool_round(self, turn: _Turn, pending_tool_calls: list):
+        turn.tool_round_count += 1
+        errors_before = turn.tool_error_count
+        last_output_message = None
+        for tool_call in pending_tool_calls:
+            raise_if_cancelled(turn.event_sink)
+            last_output_message = self._run_tool_call(turn, tool_call)
+
+        if turn.tool_error_count - errors_before == len(pending_tool_calls):
+            turn.consecutive_failed_rounds += 1
+        else:
+            turn.consecutive_failed_rounds = 0
+
+        if turn.consecutive_failed_rounds >= self.MAX_CONSECUTIVE_FAILED_TOOL_ROUNDS:
+            turn.tool_loop_stop_reason = "repeated_tool_failures"
+            logging.warning(
+                f"[{turn.company.short_name}] {turn.consecutive_failed_rounds} consecutive tool rounds failed; "
+                f"forcing a final answer without tools."
+            )
+            last_output_message["output"] += "\n\n" + self.TOOL_LOOP_FAILURES_NOTICE
+
+    def _run_tool_call(self, turn: _Turn, tool_call) -> dict:
+        """Runs one tool, reports it (telemetry, live progress, trace) and returns its output message."""
+        started_at = time.time()
+        company_short_name = turn.company.short_name
+        function_name = tool_call.name
+        call_id = str(getattr(tool_call, "call_id", "") or "").strip()
+        span = None
+        status = None
+        result_for_telemetry = None
+        error_message = None
+        output_type = None
+        native_attachments = []
+        attachments_count = 0
+        emit_safely(turn.event_sink, "tool_start", {"call_id": call_id, "name": function_name})
+
+        args = self._parse_tool_arguments(tool_call)
+        try:
+            call_kwargs = dict(args or {})
+            if turn.images:
+                call_kwargs["request_images"] = turn.images
+
+            span = turn.telemetry.start_child_span(
+                name=f"tool.{function_name}",
+                span_type="tool",
+                event=self._build_tool_telemetry_start_event(
+                    company_short_name=company_short_name,
+                    function_name=function_name,
+                    call_id=call_id,
+                    args=call_kwargs,
+                    request_source=turn.request_source,
+                ),
+            )
+
+            result, status, error_message = self._dispatch_tool(turn, function_name, args, call_kwargs)
+            if status == "error":
+                turn.tool_error_count += 1
+            else:
+                result, native_attachments = self._take_tool_extras(turn, function_name, result)
+            result_for_telemetry = result
+            output_type = type(result).__name__
+            attachments_count = len(native_attachments or [])
+
+            # add the return value into the list of messages
+            output_text = self._cap_tool_output(
+                company_short_name, function_name, self._serialize_tool_output(result))
+            output_message = self._add_tool_output(turn, tool_call, output_text)
+        finally:
+            elapsed = time.time() - started_at
+            turn.telemetry.log_child_span(
+                span,
+                self._build_tool_telemetry_finish_event(
+                    function_name=function_name,
+                    call_id=call_id,
+                    status=status,
+                    elapsed_seconds=elapsed,
+                    result=result_for_telemetry,
+                    error_message=error_message,
+                    output_type=output_type,
+                    attachments_count=attachments_count,
+                ),
+            )
+            turn.telemetry.end_child_span(span)
+            emit_safely(turn.event_sink, "tool_end", {
+                "call_id": call_id,
+                "name": function_name,
+                "ok": status not in (None, "error"),
+                "ms": int(round(elapsed * 1000)),
+            })
+
+        # log the function call parameters and execution time in secs
+        turn.f_calls.append({
+            function_name: args,
+            'time': f'{elapsed:.1f}',
+            self.TOOL_CALL_RESULT_KEY: self._tool_call_result(
+                status,
+                result,
+                tokens=self._count_text_tokens(output_text),
+            ),
+        })
+        turn.f_call_time += elapsed
+        logging.info(f"[{company_short_name}] end execution of tool: {function_name} in {elapsed:.1f} secs.")
+        return output_message
+
+    @staticmethod
+    def _parse_tool_arguments(tool_call) -> Optional[dict]:
+        """The arguments the model wrote, or None when they are not a JSON object."""
+        try:
+            args = json.loads(tool_call.arguments)
+            if not isinstance(args, dict):
+                raise ValueError("tool arguments must be a JSON object")
+        except Exception as e:
+            logging.error(f"[Dispatcher] invalid arguments for tool '{tool_call.name}': {e}")
+            args = None
+        logging.debug(f"[Dispatcher] Parsed args = {args}")
+        return args
+
+    def _dispatch_tool(self, turn: _Turn, function_name: str, args: Optional[dict],
+                       call_kwargs: dict) -> tuple[Any, str, Optional[str]]:
+        """Executes the tool: (result, status, error message). A failure is a
+        result too: the model reads it and decides what to do next."""
+        if args is None:
+            error_message = f"Los argumentos de '{function_name}' no son un objeto JSON válido."
+            return (self._build_tool_error_output(function_name, "INVALID_ARGUMENTS", error_message),
+                    "error", error_message)
+
+        company_short_name = turn.company.short_name
+        try:
+            result = self.dispatcher.dispatch(
+                company_short_name=company_short_name,
+                function_name=function_name,
+                user_identifier=turn.user_identifier,
+                _iat_runtime_source=turn.request_source,
+                **call_kwargs
+            )
+            turn.force_tool_name = None
+            return result, "completed", None
+        except Exception as e:
+            if is_worker_timeout_signal(e):
+                raise
+            if (isinstance(e, IAToolkitException) and
+                    e.error_type in self.SQL_RETRY_ERROR_TYPES and
+                    turn.sql_retry_count < self.MAX_SQL_RETRIES):
+                turn.sql_retry_count += 1
+                sql_query_with_error = args.get('query', 'No se pudo extraer la consulta.')
+                original_db_error = str(e.__cause__) if e.__cause__ else str(e)
+
+                # The model wrote SQL that failed and gets a chance to fix
+                # it: an expected path, so INFO, with the error that caused
+                # it. If the corrected query fails too, that failure goes
+                # through the dispatch-error branch below, as a WARNING.
+                logging.info(
+                    "[%s] Error de SQL en '%s', se pide al LLM que lo corrija "
+                    "(intento %s/%s): %s",
+                    company_short_name,
+                    function_name,
+                    turn.sql_retry_count,
+                    self.MAX_SQL_RETRIES,
+                    " ".join(original_db_error.split())[:500],
+                )
+                result = self._create_sql_retry_prompt(function_name, sql_query_with_error, original_db_error)
+
+                # force the next call to be this function
+                turn.force_tool_name = function_name
+                return result, "retry_generated", None
+
+            # The model gets the error back and decides: fix the
+            # arguments, try another tool, or tell the user.
+            error_type = e.error_type.name if isinstance(e, IAToolkitException) else type(e).__name__
+            error_message = f"error en dispatch para tool '{function_name}': {str(e)}"
+            logging.warning(f"[{company_short_name}] {error_message}")
+            return self._build_tool_error_output(function_name, error_type, str(e)), "error", error_message
+
+    def _take_tool_extras(self, turn: _Turn, function_name: str, result: Any) -> tuple[Any, list]:
+        """Keeps in the turn what a result brings besides its text: (what the model reads, its attachments)."""
+        result, native_attachments = self._split_tool_result_and_native_attachments(result)
+        turn.attachments = self._merge_native_attachments(turn.attachments, native_attachments)
+        # A chart (BL-025) travels with the turn; the model reads only its summary.
+        result, chart = self._split_tool_result_chart(result)
+        if chart:
+            turn.parts.append(chart)
+        # A file a tool generated is shown as a download card.
+        file_part = self._file_part_from_result(function_name, result)
+        if file_part:
+            turn.parts.append(file_part)
+        return result, native_attachments
+
+    def _finish_turn(self, turn: _Turn) -> dict:
+        """Decodes the final answer, saves the query and builds what the caller gets."""
+        response = turn.response
+        # --- IMAGE PROCESSING ---
+        # before save or respond, upload the images to S3 and clean content_parts
+        self._process_generated_images(response, turn.company.short_name)
+
+        stats = self._build_turn_stats(turn)
+        decoded_response = self._decode_turn_response(turn)
+
+        # save the query and response
+        query = self._save_query(
+            turn,
+            output=decoded_response.get('answer', ''),
+            valid_response=decoded_response.get('status', False),
+            response=self.serialize_response(response, decoded_response, parts=turn.parts),
+            stats=stats,
+            answer_time=turn.stats['response_time'],
+        )
+        turn.query_saved = True
+        turn.telemetry.finalize(
+            query_id=query.id,
+            success=decoded_response.get('status', False),
+            output_payload=self._build_root_telemetry_output(decoded_response),
+            metrics={
+                "total_tokens": stats.get("total_tokens"),
+                "response_time": stats.get("response_time"),
+                "sql_retry_count": stats.get("sql_retry_count"),
+                "tool_call_count": stats.get("tool_call_count"),
+                "tool_time_ms_total": stats.get("tool_time_ms_total"),
+            },
+        )
+        telemetry_stats = turn.telemetry.build_stats()
+        if telemetry_stats:
+            query.stats = dict(query.stats or {})
+            query.stats["telemetry"] = telemetry_stats
+            self.llmquery_repo.commit()
+            stats = dict(query.stats or {})
+        logging.info(f"finish llm call in {int(time.time() - turn.started_at)} secs..")
+        if turn.f_calls:
+            logging.info(f"time within the function calls {turn.f_call_time:.1f} secs.")
+
+        return self._build_turn_result(turn, decoded_response, stats, query.id)
+
+    def _build_turn_stats(self, turn: _Turn) -> dict:
+        turn.stats['response_time'] = int(time.time() - turn.started_at)
+        turn.stats['sql_retry_count'] = turn.sql_retry_count
+        turn.stats['model'] = turn.model
+
+        stats = self.add_stats(turn.stats, turn.stats_fcall)
+        stats["model_calls"] = turn.model_calls
+        stats["tool_call_count"] = len(turn.f_calls)
+        stats["tool_time_ms_total"] = int(round(turn.f_call_time * 1000))
+        stats["tool_round_count"] = turn.tool_round_count
+        stats["tool_error_count"] = turn.tool_error_count
+        # The size of the conversation at the end of the turn: what the last
+        # call read plus what it wrote. Not the sum over rounds, which is what
+        # is billed; this is what the next turn will start from (BL-009).
+        stats["context_tokens"] = self._context_tokens(turn.response)
+        if turn.tool_loop_stop_reason:
+            stats["tool_loop_stop_reason"] = turn.tool_loop_stop_reason
+        if turn.stream_metrics is not None:
+            stats["stream"] = turn.stream_metrics.as_stats()
+        if isinstance(turn.execution_metadata, dict):
+            if turn.request_source:
+                stats["request_source"] = turn.request_source
+            for key, value in turn.execution_metadata.items():
+                if key != "request_source" and value is not None:
+                    stats[key] = self._compact_execution_metadata_for_stats(key, value)
+        return stats
+
+    def _decode_turn_response(self, turn: _Turn) -> dict:
+        decoded_response = self.decode_response(turn.response)
+        if decoded_response["status"] and not turn.f_calls and self._is_empty_response(turn.response):
+            # Only when no tool ran: a turn that already acted may end
+            # without text, and failing it would invite to repeat the action.
+            logging.warning(f"[{turn.company.short_name}] model '{turn.model}' returned an empty answer.")
+            decoded_response["status"] = False
+            decoded_response["error_message"] = "LLM ERROR empty: el modelo respondió vacío, intenta de nuevo ..."
+        decoded_response = self._apply_response_contract(decoded_response, turn.response_contract)
+        # A model that wrote a ```chart block instead of calling iat_chart
+        # still gets a real chart (BL-025), validated like the tool's.
+        if isinstance(decoded_response.get('answer'), str):
+            decoded_response['answer'], fenced_charts = self._charts_from_fenced_blocks(
+                decoded_response['answer'])
+            turn.parts.extend(fenced_charts)
+        return decoded_response
+
+    def _build_turn_result(self, turn: _Turn, decoded_response: dict, stats: dict, query_id) -> dict:
+        response = turn.response
+        result = {
+            'valid_response': decoded_response.get('status', False),
+            'answer': self.format_answer(
+                decoded_response.get('answer', ''),
+                execution_metadata=turn.execution_metadata,
+                parts=turn.parts,
+            ),
+            # What the answer draws besides its text (BL-025): each part has
+            # an id and a kind, and the answer a slot where it goes.
+            'parts': turn.parts,
+            # The answer as the model wrote it, before rendering: what a
+            # conversation keeps and gives back to the model (BL-001).
+            'answer_text': decoded_response.get('answer', '') if isinstance(decoded_response.get('answer'), str) else '',
+            'stats': stats,
+            'answer_format': decoded_response.get('answer_format', ''),
+            'error_message': decoded_response.get('error_message', ''),
+            'additional_data': self._extract_additional_data_payload(decoded_response),
+            'query_id': query_id,
+            'model': turn.model,
+            'reasoning_content': getattr(response, 'reasoning_content', ''),
+            'content_parts': response.content_parts,
+            'structured_output': decoded_response.get('structured_output'),
+            # The JSON the model returned, even when it did not match a
+            # best-effort schema (structured_output is then None), so callers
+            # that can repair near misses are not left with nothing.
+            'parsed_output': decoded_response.get('parsed_json') if isinstance(decoded_response.get('parsed_json'), dict) else None,
+            # The model's text as it came, before `answer` renders it to HTML:
+            # a bare JSON list (never parsed into parsed_output) is still readable.
+            'output_text': decoded_response.get('output_text'),
+            'schema_valid': decoded_response.get('schema_valid'),
+            'schema_errors': decoded_response.get('schema_errors', []),
+            'schema_mode': decoded_response.get('schema_mode'),
+            'schema_applied': decoded_response.get('schema_applied', False),
+            'history_messages': turn.history_messages,
+        }
+        if getattr(response, 'id', None):
+            result['response_id'] = response.id
+        return result
+
+    def _save_query(self, turn: _Turn, **columns) -> LLMQuery:
+        query = LLMQuery(user_identifier=turn.user_identifier,
+                         company_id=getattr(turn.company, "id", None),
+                         task_id=turn.task_id,
+                         query=turn.question,
+                         function_calls=turn.f_calls,
+                         **columns,
+                         **self._execution_trace_columns(turn.execution_trace)
+                         )
+        self.llmquery_repo.add_query(query)
+        return query
+
+    def _record_cancelled_turn(self, turn: _Turn):
+        """The person stopped the turn (BL-023): what was consumed is
+        recorded, and the caller keeps the turn out of the history."""
+        stats = self._build_cancelled_usage_stats(
+            stats=turn.stats,
+            stats_fcall=turn.stats_fcall,
+            round_state=turn.round_state,
+            model=turn.model,
+            execution_metadata=turn.execution_metadata,
+            tool_call_count=len(turn.f_calls),
+            tool_round_count=turn.tool_round_count,
+            tool_error_count=turn.tool_error_count,
+        )
+        if turn.model_calls:
+            stats["model_calls"] = turn.model_calls
+        if turn.stream_metrics is not None:
+            stats["stream"] = turn.stream_metrics.as_stats()
+        query = self._save_query(
+            turn, output=self.TURN_CANCELLED_OUTPUT, response={}, valid_response=False, stats=stats)
+        turn.telemetry.finalize(
+            query_id=query.id,
+            success=False,
+            error_message=self.TURN_CANCELLED_OUTPUT,
+        )
+        logging.info(
+            "[%s] turn cancelled by the user after %s model call(s) and %s tool call(s).",
+            turn.company.short_name, turn.model_round, len(turn.f_calls),
+        )
+
+    def _record_failed_turn(self, turn: _Turn, error: Exception) -> str:
+        """Records a turn that failed and returns the message for the person."""
+        error_message = str(error)
+
+        # The calls that succeeded before the failure were paid for: record
+        # them, unless the success row already did (a failure after it was
+        # saved would otherwise count the same tokens twice).
+        stats = {}
+        if not turn.query_saved:
+            stats = self._build_partial_usage_stats(
+                stats=turn.stats,
+                stats_fcall=turn.stats_fcall,
+                model=turn.model,
+                execution_metadata=turn.execution_metadata,
+                tool_call_count=len(turn.f_calls),
+                tool_round_count=turn.tool_round_count,
+                tool_error_count=turn.tool_error_count,
+            )
+            if stats:
+                stats["model_calls"] = turn.model_calls
+
+        # log the error in the llm_query table
+        query = self._save_query(turn, output=error_message, response={}, valid_response=False, stats=stats)
+        turn.telemetry.finalize(
+            query_id=query.id,
+            success=False,
+            error_message=error_message,
+        )
+        telemetry_stats = turn.telemetry.build_stats()
+        if telemetry_stats:
+            query.stats = {**stats, "telemetry": telemetry_stats}
+            self.llmquery_repo.commit()
+
+        # in case of context error
+        if "context_length_exceeded" in error_message:
+            return CONTEXT_ERROR_MESSAGE
+        if "string_above_max_length" in error_message:
+            return 'La respuesta es muy extensa, trata de filtrar/restringuir tu consulta'
+        return error_message
 
     def _create_round_response(self, event_sink: Optional[ChatEventSink], model_round: int,
                                stream_text: bool = True, round_state: Optional[Dict[str, Any]] = None,
