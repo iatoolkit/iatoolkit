@@ -198,8 +198,9 @@ llm:
 - `system_context_role` (optional, default `user`): the role of the prepared context
   (instructions, company and user profile) in each model call. With `system` it
   travels as the system message, apart from what the person or the agent's input
-  says; with `user` it travels as a user message. It applies to chat and agents,
-  from the next call on, and can be switched back at any time.
+  says; with `user` it travels as a user message. It applies to chat and agents
+  and can be switched back at any time. Each process keeps `company.yaml` in memory,
+  so other running processes, workers included, use the new value after a restart.
   `stats.system_context_role` on the query says `system` when it was used.
 - `max_context_tokens` (optional, default `200000`): the most tokens the conversation
   history may take on each model call. IAToolkit owns the history with every
