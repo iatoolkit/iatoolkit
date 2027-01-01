@@ -361,7 +361,7 @@ ui:
     page_title: "Invitación no disponible"
     company_label: "Empresa"
     expired_title: "Esta invitación expiró"
-    expired_message: "Los enlaces de invitación duran 7 días. Pide a tu administrador que te envíe uno nuevo."
+    expired_message: "Los enlaces de invitación duran 14 días. Pide a tu administrador que te envíe uno nuevo."
     used_title: "Esta invitación ya fue utilizada"
     used_message: "Ya se creó una cuenta con esta invitación. Si es tuya, solo inicia sesión."
     superseded_title: "Este enlace fue reemplazado por una invitación más reciente"

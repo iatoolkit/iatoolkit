@@ -347,7 +347,7 @@ ui:
     page_title: "Invitation unavailable"
     company_label: "Company"
     expired_title: "This invitation has expired"
-    expired_message: "Invitation links are valid for 7 days. Ask your administrator to send you a new one."
+    expired_message: "Invitation links are valid for 14 days. Ask your administrator to send you a new one."
     used_title: "This invitation was already used"
     used_message: "An account was already created with this invitation. If it is yours, just sign in."
     superseded_title: "This link was replaced by a newer invitation"
