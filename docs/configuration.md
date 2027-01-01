@@ -195,6 +195,12 @@ llm:
   Independently, after 3 consecutive rounds in which every call failed, tools are
   disabled for the rest of that answer. `stats.tool_loop_stop_reason` on the query
   records either stop (`tool_budget_exhausted` or `repeated_tool_failures`).
+- `system_context_role` (optional, default `user`): the role of the prepared context
+  (instructions, company and user profile) in each model call. With `system` it
+  travels as the system message, apart from what the person or the agent's input
+  says; with `user` it travels as a user message. It applies to chat and agents,
+  from the next call on, and can be switched back at any time.
+  `stats.system_context_role` on the query says `system` when it was used.
 - `max_context_tokens` (optional, default `200000`): the most tokens the conversation
   history may take on each model call. IAToolkit owns the history with every
   provider and sends it whole on every call (each round of the tool loop included),

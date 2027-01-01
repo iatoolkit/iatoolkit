@@ -266,6 +266,15 @@ class TestModelParameters:
 
         assert [marked(request) for request in api.requests] == [[], [(0, 0)], [(0, 0), (2, 0)]]
 
+    def test_cache_mark_moves_to_the_system_prompt(self, api):
+        history = [{"role": "system", "content": "Contexto"}, {"role": "user", "content": "antes"},
+                   {"role": "assistant", "content": "ok"}]
+        api.ask(answer(text("ok")), context_history=history)
+
+        request = api.requests[0]
+        assert request["system"] == [{"type": "text", "text": "Contexto", "cache_control": {"type": "ephemeral"}}]
+        assert ["cache_control" in message["content"][-1] for message in request["messages"]] == [False, False, True]
+
 
 class TestFiles:
     def test_files_go_before_the_question(self, api):

@@ -10,7 +10,7 @@ from iatoolkit.common.model_registry import ModelRegistry
 from iatoolkit.infra.llm_proxy import LLMProxy
 from iatoolkit.services.history_manager_service import HistoryManagerService
 from iatoolkit.services.llm_client_service import llmClient
-from iatoolkit.services.query_service import HistoryHandle
+from iatoolkit.services.query_service import HistoryHandle, QueryService
 from iatoolkit.services.telemetry_service import NoopTelemetryService
 
 COMPANY = SimpleNamespace(short_name="acme", id=1, parameters={})
@@ -21,7 +21,7 @@ class _Captured(Exception):
     pass
 
 
-def _sent(provider, model, *, configured_effort=None, effort=None):
+def _sent(provider, model, *, configured_effort=None, effort=None, as_system=False):
     """The parameters the adapter was about to send to the provider."""
     config = MagicMock()
     config.get_llm_model_config.return_value = {"provider": provider}
@@ -57,9 +57,13 @@ def _sent(provider, model, *, configured_effort=None, effort=None):
     handle = HistoryHandle(company_short_name="acme", user_identifier="u", type="client_side", model=model)
     assert history.populate_request_params(handle, QUESTION) is False
 
+    sent_history = handle.request_params["context_history"]
+    if as_system:
+        sent_history = QueryService._with_system_context(sent_history)
+
     with pytest.raises(Exception):
         client.invoke(company=COMPANY, user_identifier="u", question=QUESTION, context=QUESTION, tools=[], text={},
-                      model=model, context_history=handle.request_params["context_history"],
+                      model=model, context_history=sent_history,
                       reasoning={"effort": effort} if effort else None)
     assert captured, "the request never reached the adapter"
     return captured
@@ -76,6 +80,23 @@ def test_the_question_travels_once_after_the_history(provider, model):
 
     assert sent.count(QUESTION) == 1
     assert sent.index("company context") < sent.index("earlier answer") < sent.index(QUESTION)
+
+
+@pytest.mark.parametrize("provider, model, system_of", [
+    ("openai", "gpt-5.2", lambda sent: sent["input"][0]),
+    ("openrouter", "deepseek/deepseek-v4", lambda sent: sent["messages"][0]),
+    ("anthropic", "claude-sonnet-5", lambda sent: sent["system"]),
+    ("gemini", "gemini-3-pro", lambda sent: sent["config"]),
+])
+def test_the_context_reaches_each_provider_as_its_system_message(provider, model, system_of):
+    captured = _sent(provider, model, as_system=True)
+    sent = json.dumps(captured, default=str)
+    system = system_of(captured)
+
+    assert sent.count("company context") == 1
+    assert "company context" in str(system)
+    if provider in ("openai", "openrouter"):
+        assert system["role"] == "system"
 
 
 @pytest.mark.parametrize("configured, requested, expected", [
