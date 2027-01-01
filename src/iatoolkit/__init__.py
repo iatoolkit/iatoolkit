@@ -3,7 +3,7 @@
 #
 # IAToolkit is open source software.
 
-__version__ = "3.0.3"
+__version__ = "3.0.5"
 
 # Expose main classes and functions at the top level of the package
 

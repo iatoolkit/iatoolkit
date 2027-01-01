@@ -266,6 +266,15 @@ class TestModelParameters:
 
         assert [marked(request) for request in api.requests] == [[], [(0, 0)], [(0, 0), (2, 0)]]
 
+    def test_cache_mark_moves_to_the_system_prompt(self, api):
+        history = [{"role": "system", "content": "Contexto"}, {"role": "user", "content": "antes"},
+                   {"role": "assistant", "content": "ok"}]
+        api.ask(answer(text("ok")), context_history=history)
+
+        request = api.requests[0]
+        assert request["system"] == [{"type": "text", "text": "Contexto", "cache_control": {"type": "ephemeral"}}]
+        assert ["cache_control" in message["content"][-1] for message in request["messages"]] == [False, False, True]
+
 
 class TestFiles:
     def test_files_go_before_the_question(self, api):
@@ -309,6 +318,7 @@ class TestResponse:
         assert response.reasoning_content == "pienso"
         assert response.reasoning_details == [thinking("pienso")]
         assert (response.usage.input_tokens, response.usage.total_tokens) == (960, 965)
+        assert (response.usage.cached_input_tokens, response.usage.cache_write_tokens) == (900, 50)
 
     @pytest.mark.parametrize("stop_reason, status", [
         ("max_tokens", "incomplete"), ("model_context_window_exceeded", "incomplete"), ("refusal", "refusal")])

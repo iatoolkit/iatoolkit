@@ -789,6 +789,23 @@ class QueryService:
             return None
         return value
 
+    def _sends_context_as_system(self, company_short_name: str) -> bool:
+        """`llm.system_context_role: system` in company.yaml; anything else keeps the user role."""
+        llm_config = self.configuration_service.get_configuration(company_short_name, "llm") or {}
+        value = llm_config.get("system_context_role") if isinstance(llm_config, dict) else None
+        return str(value or "").strip().lower() == "system"
+
+    @staticmethod
+    def _with_system_context(context_history: list | None) -> list | None:
+        """The history with its prepared context, always the first message, in the system role.
+
+        Only the request changes: the stored history keeps the user role, so the
+        setting can be switched at any time without rebuilding conversations.
+        """
+        if not context_history or context_history[0].get("role") != "user":
+            return context_history
+        return [{**context_history[0], "role": "system"}, *context_history[1:]]
+
     def _resolve_company_attachment_defaults(self, company_short_name: str, prompt_name: str | None = None) -> dict:
         llm_config = self.configuration_service.get_configuration(company_short_name, "llm") or {}
 
@@ -1922,6 +1939,8 @@ class QueryService:
                 )
                 log_stage("append_effective_tools_instruction")
 
+            context_as_system = self._sends_context_as_system(company_short_name)
+
             # --- History Management (Strategy Pattern) ---
             if is_agent_execution:
                 history_handle = HistoryHandle(
@@ -1981,15 +2000,27 @@ class QueryService:
                     )
                     agent_system_context = ""
                     selected_system_prompt_keys = []
-                user_turn_prompt = self._prepend_agent_runtime_context(
-                    user_turn_prompt,
-                    agent_system_context,
-                )
+                if context_as_system and agent_system_context:
+                    history_handle.request_params = {
+                        "context_history": [{"role": "system", "content": agent_system_context}]
+                    }
+                else:
+                    user_turn_prompt = self._prepend_agent_runtime_context(
+                        user_turn_prompt,
+                        agent_system_context,
+                    )
                 selected_system_prompt_keys = self._normalize_selected_system_prompt_keys(
                     selected_system_prompt_keys
                 )
                 log_stage("build_agent_system_context")
             else:
+                if context_as_system:
+                    history_handle.request_params = {
+                        **history_handle.request_params,
+                        "context_history": self._with_system_context(
+                            history_handle.request_params.get("context_history")
+                        ),
+                    }
                 selected_system_prompt_keys = []
                 try:
                     selected_system_prompt_keys = self._normalize_selected_system_prompt_keys(
@@ -2047,6 +2078,8 @@ class QueryService:
 
             safe_client_data = client_data if isinstance(client_data, dict) else {}
             execution_metadata = {"tool_router": tool_router_metrics}
+            if context_as_system:
+                execution_metadata["system_context_role"] = "system"
             request_source = str(safe_client_data.get("source") or "").strip().lower() or None
             if request_source:
                 execution_metadata["request_source"] = request_source
@@ -2265,6 +2298,8 @@ class QueryService:
                     user_turn_prompt,
                     runtime_context,
                 )
+                if self._sends_context_as_system(company_short_name):
+                    preview_note = "The agent runtime context travels apart, as the system message."
                 history_type = "stateless"
             else:
                 runtime_context, _, selected_system_prompt_keys = self.context_builder.build_system_context(

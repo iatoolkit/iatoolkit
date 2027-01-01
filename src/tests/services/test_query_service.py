@@ -1995,6 +1995,51 @@ class TestQueryService:
         assert [tool["name"] for tool in invoke_kwargs["tools"]] == ["crm_lookup"]
         assert invoke_kwargs["execution_metadata"]["tool_router"]["selected_system_prompt_keys"] == ["query_main"]
 
+    def test_agent_context_travels_as_system_when_the_company_asks_for_it(self):
+        self.mock_configuration_service.get_configuration.return_value = {
+            "model": "gpt-test", "system_context_role": "system"}
+        self.mock_tool_service.get_tools_for_llm.return_value = []
+        self.mock_context_builder.build_user_turn_prompt.return_value = ("prompt", "investiga clientes", [])
+        self.mock_context_builder.get_prompt_output_contract.return_value = {
+            "prompt_name": "research_agent", "execution_mode": "agentic", "agent_role": "operations",
+            "schema": None, "schema_mode": "best_effort", "response_mode": "chat_compatible",
+            "tool_policy": {"mode": "explicit", "tool_names": []}, "resource_bindings": [],
+        }
+        self.mock_context_builder.build_agent_system_context.return_value = ("Agent Minimal Context", {}, [])
+        self.mock_llm_client.invoke.return_value = {"valid_response": True, "answer": "ok"}
+
+        self.service.llm_query(company_short_name=MOCK_COMPANY_SHORT_NAME, user_identifier=MOCK_LOCAL_USER_ID,
+                               prompt_name="research_agent", question="investiga clientes", model="gpt-test")
+
+        sent = self.mock_llm_client.invoke.call_args.kwargs
+        assert sent["context_history"] == [{"role": "system", "content": "Agent Minimal Context"}]
+        assert "Agent Minimal Context" not in sent["context"]
+        assert sent["execution_metadata"]["system_context_role"] == "system"
+
+    @pytest.mark.parametrize("configured, role", [("system", "system"), ("user", "user"), (None, "user")])
+    def test_chat_context_role_changes_only_in_the_request(self, configured, role):
+        self.mock_configuration_service.get_configuration.return_value = {
+            "model": "gpt-test", "system_context_role": configured}
+        self.mock_tool_service.get_tools_for_llm.return_value = []
+        self.mock_context_builder.build_user_turn_prompt.return_value = ("hola", "hola", [])
+        stored = [{"role": "user", "content": "ctx"}, {"role": "user", "content": "before"},
+                  {"role": "assistant", "content": "answer"}]
+
+        def populate(handle, prompt, ignore):
+            handle.request_params = {"context_history": stored}
+            return False
+
+        self.mock_history_manager.populate_request_params.side_effect = populate
+        self.mock_llm_client.invoke.return_value = {"valid_response": True, "answer": "ok"}
+
+        self.service.llm_query(company_short_name=MOCK_COMPANY_SHORT_NAME, user_identifier=MOCK_LOCAL_USER_ID,
+                               question="hola", model="gpt-test")
+
+        sent = self.mock_llm_client.invoke.call_args.kwargs
+        assert [message["role"] for message in sent["context_history"]] == [role, "user", "assistant"]
+        assert ("system_context_role" in sent["execution_metadata"]) is (role == "system")
+        assert stored[0] == {"role": "user", "content": "ctx"}
+
     def test_llm_query_agent_requires_sql_resource_binding(self):
         self.mock_tool_service.get_tools_for_llm.return_value = [
             {"type": "function", "name": "iat_sql_query", "description": "sql", "parameters": {}, "strict": True},

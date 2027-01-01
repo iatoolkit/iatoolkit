@@ -582,7 +582,8 @@ class OpenAIAdapter:
         usage = Usage(
             input_tokens=openai_response.usage.input_tokens if openai_response.usage else 0,
             output_tokens=openai_response.usage.output_tokens if openai_response.usage else 0,
-            total_tokens=openai_response.usage.total_tokens if openai_response.usage else 0
+            total_tokens=openai_response.usage.total_tokens if openai_response.usage else 0,
+            **Usage.cache_details(getattr(openai_response.usage, "input_tokens_details", None)),
         )
 
         status = openai_response.status

@@ -212,22 +212,27 @@ class AnthropicAdapter:
             params["tools"] = tools_payload
             params["tool_choice"] = self._map_tool_choice(model, tool_choice, tools_payload)
 
-        self._mark_cacheable_prefix(messages, has_history=has_history, will_continue=bool(tools_payload))
+        self._mark_cacheable_prefix(params, has_history=has_history, will_continue=bool(tools_payload))
         return params
 
     @staticmethod
-    def _mark_cacheable_prefix(messages: List[Dict], has_history: bool, will_continue: bool) -> None:
+    def _mark_cacheable_prefix(params: Dict[str, Any], has_history: bool, will_continue: bool) -> None:
         """Marks what the next call will send again, so it is read from the prompt cache.
 
-        Two marks: the prepared context, equal in every turn of a conversation,
+        Two marks: the prepared context, equal in every turn of a conversation
+        (the system prompt when it travels there, else the first message),
         and the end of the request, equal in the next tool round. A single call
         with neither history nor tools is not marked: writing the cache costs
         more than plain input and nobody would read it.
         """
+        messages = params["messages"]
         if not messages or not (has_history or will_continue):
             return
         targets = [messages[-1]]
-        if has_history and len(messages) > 1:
+        if params.get("system"):
+            params["system"] = [{"type": "text", "text": params["system"],
+                                 "cache_control": {"type": "ephemeral"}}]
+        elif has_history and len(messages) > 1:
             targets.append(messages[0])
         for message in targets:
             block = message["content"][-1]
@@ -610,6 +615,8 @@ class AnthropicAdapter:
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 total_tokens=input_tokens + output_tokens,
+                cached_input_tokens=usage.cache_read_input_tokens or 0,
+                cache_write_tokens=usage.cache_creation_input_tokens or 0,
             ),
             reasoning_content="\n".join(reasoning_fragments),
             reasoning_details=reasoning_details or None,

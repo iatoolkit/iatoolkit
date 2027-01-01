@@ -17,10 +17,26 @@ class ToolCall:
 
 @dataclass
 class Usage:
-    """Información de uso de tokens en formato común"""
+    """Información de uso de tokens en formato común
+
+    `input_tokens` is the whole input. The two cache figures are parts of it,
+    which providers price apart, and are None when the provider does not report
+    them: zero means "nothing came from the cache".
+    """
     input_tokens: int
     output_tokens: int
     total_tokens: int
+    cached_input_tokens: Optional[int] = None
+    cache_write_tokens: Optional[int] = None
+
+    @staticmethod
+    def cache_details(details: Any) -> Dict[str, Optional[int]]:
+        """The cache figures of OpenAI's format, which OpenRouter and compatible servers share."""
+        def read(key: str) -> Optional[int]:
+            value = details.get(key) if isinstance(details, dict) else getattr(details, key, None)
+            return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+        return {"cached_input_tokens": read("cached_tokens"), "cache_write_tokens": read("cache_write_tokens")}
 
 
 @dataclass
