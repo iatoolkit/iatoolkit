@@ -105,6 +105,13 @@ class TestOpenRouterStreaming:
         assert response.usage.total_tokens == usage["total_tokens"]
         assert response.id == "gen-test-text_reasoning"
 
+    def test_records_which_provider_answered(self):
+        self._stream("text_reasoning")
+
+        response = self.adapter.create_response(model="m", input=[], stream_callbacks=_Callbacks())
+
+        assert response.provider_metadata == {"provider": "openrouter", "provider_name": "OpenAI"}
+
     def test_tool_calls_and_reasoning_details_are_put_together(self):
         self._stream("tool_call")
 

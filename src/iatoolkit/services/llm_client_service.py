@@ -2003,8 +2003,12 @@ class llmClient:
     def _model_call_stats(cls, model_round: int, response, started_at: float) -> dict:
         """What one model call of the turn consumed and how long it took."""
         usage = response.usage
+        # Which provider a router picked for this call: it can change within a turn.
+        metadata = getattr(response, "provider_metadata", None)
+        routed = metadata.get("provider_name") if isinstance(metadata, dict) else None
         return {
             "round": model_round,
+            **({"routed_provider": routed} if routed else {}),
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
             **cls._cache_stats(usage),

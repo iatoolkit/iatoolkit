@@ -225,6 +225,15 @@ class TestOpenRouterAdapter:
             },
         }
 
+    def test_create_response_reads_the_provider_named_at_the_top_of_the_body(self):
+        answer = self._create_mock_response(content="{}")
+        answer.provider = "DeepInfra"
+        self.mock_openrouter_client.chat.completions.create.return_value = answer
+
+        result = self.adapter.create_response(model="m", input=[{"role": "user", "content": "Hello"}])
+
+        assert result.provider_metadata == {"provider": "openrouter", "provider_name": "DeepInfra"}
+
     def test_create_response_builds_reasoning_payload_from_reasoning_effort_kwarg(self):
         self.mock_openrouter_client.chat.completions.create.return_value = self._create_mock_response()
 

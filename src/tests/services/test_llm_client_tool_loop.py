@@ -392,6 +392,17 @@ class TestTokenUsageRecording(_LLMClientFixture):
         assert "cached_input_tokens" not in stats
         assert "cached_input_tokens" not in stats["model_calls"][0]
 
+    def test_each_model_call_names_the_provider_the_router_picked(self):
+        self.dispatcher.dispatch.return_value = {"ok": True}
+        first, last = _tool_response('r1', ('c1', 'search', '{}')), _final_response()
+        first.provider_metadata = {"provider": "openrouter", "provider_name": "DeepInfra"}
+        last.provider_metadata = {"provider": "openrouter", "provider_name": "Together"}
+        self.proxy.create_response.side_effect = [first, last]
+
+        stats = self._invoke()['stats']
+
+        assert [call["routed_provider"] for call in stats["model_calls"]] == ["DeepInfra", "Together"]
+
     def test_failure_on_the_first_call_records_no_usage(self):
         self.proxy.create_response.side_effect = RuntimeError("invalid api key")
 
