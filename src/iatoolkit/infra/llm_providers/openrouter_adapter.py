@@ -67,9 +67,10 @@ class OpenRouterAdapter(OpenAICompatibleChatAdapter):
         metadata = self._normalize_metadata_object(raw_metadata)
 
         provider_name = self._extract_provider_name(metadata)
-        if not provider_name:
-            provider_name = self._coerce_optional_text(
-                self._get_message_value(response, "provider_name")
+        # OpenRouter names the provider that answered at the top of the body, as `provider`.
+        for key in ("provider_name", "provider"):
+            provider_name = provider_name or self._coerce_optional_text(
+                self._get_message_value(response, key)
             )
 
         provider_metadata: Dict[str, Any] = {"provider": "openrouter"}
