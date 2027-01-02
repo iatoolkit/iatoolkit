@@ -1,0 +1,17 @@
+name: OpenRouter speed measurement
+on:
+  push:
+    branches: [ claude/project-thread-epperc ]
+    paths: [ '.github/workflows/openrouter-speed.yml' ]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q httpx
+      - env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python scripts/openrouter_speed.py
