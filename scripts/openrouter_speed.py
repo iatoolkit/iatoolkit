@@ -5,13 +5,13 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 
 MODEL = "deepseek/deepseek-v4.1-flash"
-TURNS = int(os.environ.get("TURNS", "10"))
+TURNS = int(os.environ.get("TURNS", "14"))
 VARIANTS = {
     "default_medium": (None, "medium"),
     "throughput_medium": ({"sort": "throughput"}, "medium"),
     "latency_medium": ({"sort": "latency"}, "medium"),
-    "default_low": (None, "low"),
-    "throughput_low": ({"sort": "throughput"}, "low"),
+    "throughput_capped": ({"sort": "throughput", "max_price": {"prompt": 0.2, "completion": 0.7}}, "medium"),
+    "price_min300": ({"sort": "price", "preferred_min_throughput": 300}, "medium"),
 }
 REGIONS = ["north", "south", "east", "west"]
 SALES = {"north": 48210, "south": 39775, "east": 51340, "west": 27905}
@@ -42,7 +42,7 @@ def sheet(name):
 
 
 def call(client, messages, routing, effort):
-    body = {"model": MODEL, "messages": messages, "tools": TOOLS, "stream": True,
+    body = {"model": MODEL, "messages": messages, "tools": TOOLS, "stream": True, "max_tokens": 4000,
             "stream_options": {"include_usage": True}, "reasoning": {"effort": effort}}
     if routing:
         body["provider"] = routing
@@ -51,8 +51,9 @@ def call(client, messages, routing, effort):
     text, reasoning, calls, usage = "", "", {}, {}
     with client.stream("POST", "https://openrouter.ai/api/v1/chat/completions", json=body) as r:
         if r.status_code != 200:
-            r.read()
-            raise RuntimeError(f"http {r.status_code}")
+            reason = r.read().decode(errors="replace").lower()
+            kinds = [k for k in ("afford", "key limit", "in-flight", "insufficient", "no endpoints", "rate") if k in reason]
+            raise RuntimeError(f"http {r.status_code} {kinds}")
         for line in r.iter_lines():
             if not line.startswith("data: ") or line == "data: [DONE]":
                 continue
@@ -118,7 +119,7 @@ def turn(variant):
 jobs = []
 for _ in range(TURNS):
     jobs += random.sample(list(VARIANTS), len(VARIANTS))
-with ThreadPoolExecutor(10) as pool:
+with ThreadPoolExecutor(5) as pool:
     records = list(pool.map(turn, jobs))
 for v in VARIANTS:
     done = [r for r in records if r["variant"] == v and not r.get("error")]
