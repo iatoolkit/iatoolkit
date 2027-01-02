@@ -238,21 +238,26 @@ class ProfileService:
         if not str(user.last_name or "").strip():
             user.last_name = last_name
 
+    # A bcrypt hash of a random value nobody kept, with the cost of the real ones.
+    NO_ACCOUNT_HASH = "$2b$12$dyYtOvcedivvCbmhgGe55.cE.8Q6lREaqTOpXDeRbl2qEpRjRGadC"
+
     def _check_local_credentials(self, email: str, password: str) -> tuple[User | None, dict | None]:
-        # check if user exists
+        # One answer for an unknown email, a Google account and a wrong password, and a hash
+        # checked in the three: neither the text nor the time says which emails have an account.
         user = self.profile_repo.get_user_by_email(email)
         if not user:
-            return None, {'success': False, 'message': self.i18n_service.t('errors.auth.user_not_found')}
+            reason = "unregistered email"
+        elif self._is_google_auth_user(user):
+            reason = f"Google account (user_id={user.id})"
+        elif not user.password:
+            reason = f"account without password (user_id={user.id})"
+        else:
+            reason = None
 
-        if self._is_google_auth_user(user):
-            return None, {
-                'success': False,
-                'message': self.i18n_service.t('errors.auth.google_account_requires_google_login')
-            }
-
-        # check the encrypted password
-        if not user.password or not check_password_hash(user.password, password):
-            return None, {'success': False, 'message': self.i18n_service.t('errors.auth.invalid_password')}
+        matches = check_password_hash(self.NO_ACCOUNT_HASH if reason else user.password, password or "")
+        if reason or not matches:
+            logging.info("Password sign-in refused: %s.", reason or "wrong password")
+            return None, {'success': False, 'message': self.i18n_service.t('errors.auth.invalid_credentials')}
 
         return user, None
 
