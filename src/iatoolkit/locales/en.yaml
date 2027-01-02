@@ -3073,9 +3073,8 @@ errors:
   timeout: "timeout expired."
   auth:
     too_many_attempts: "Too many attempts. Wait a few minutes and try again."
-    invalid_password: "The provided password is incorrect."
+    invalid_credentials: "Incorrect email or password. If your account uses Google, continue with Google."
     user_not_found: "A user with that email address was not found."
-    google_account_requires_google_login: "This account uses Google sign-in. Continue with Google to log in."
     google_login_not_available: "Google sign-in is not available right now."
     google_login_failed: "Google sign-in could not be completed. Please try again."
     sso_not_available: "Sign-in with your organization is not available right now."

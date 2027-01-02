@@ -3090,9 +3090,8 @@ errors:
 
   auth:
     too_many_attempts: "Demasiados intentos. Espera unos minutos e inténtalo de nuevo."
-    invalid_password: "La contraseña proporcionada es incorrecta."
+    invalid_credentials: "Correo o contraseña incorrectos. Si tu cuenta usa Google, continúa con Google."
     user_not_found: "No se encontró un usuario con ese correo."
-    google_account_requires_google_login: "Esta cuenta usa acceso con Google. Continúa con Google para iniciar sesión."
     google_login_not_available: "El acceso con Google no está disponible en este momento."
     google_login_failed: "No se pudo completar el acceso con Google. Inténtalo de nuevo."
     sso_not_available: "El acceso con tu organización no está disponible en este momento."

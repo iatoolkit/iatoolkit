@@ -160,7 +160,7 @@ class TestProfileService:
 
         assert response == {
             'success': False,
-            'message': 'translated:errors.auth.google_account_requires_google_login'
+            'message': 'translated:errors.auth.invalid_credentials'
         }
         self.mock_session_context.save_profile_data.assert_not_called()
 
@@ -674,7 +674,19 @@ class TestProfileService:
     def test_authenticate_local_credentials_rejects_bad_password(self, mock_session_manager):
         response = self.service.authenticate_local_credentials('test@email.com', 'wrong')
 
-        assert response == {'success': False, 'message': 'translated:errors.auth.invalid_password'}
+        assert response == {'success': False, 'message': 'translated:errors.auth.invalid_credentials'}
+
+    @patch('iatoolkit.services.profile_service.check_password_hash', return_value=False)
+    def test_a_refused_password_does_not_say_whether_the_email_has_an_account(self, check, mock_session_manager):
+        """Same answer and same work for a wrong password, no account and a Google account."""
+        wrong = self.service.authenticate_local_credentials('test@email.com', 'wrong')
+        self.mock_user.auth_method = 'google'
+        google = self.service.authenticate_local_credentials('test@email.com', 'wrong')
+        self.mock_repo.get_user_by_email.return_value = None
+        unknown = self.service.authenticate_local_credentials('nobody@email.com', 'wrong')
+
+        assert wrong == google == unknown
+        assert check.call_count == 3
 
     def test_authenticate_local_credentials_rejects_unverified_user(self, mock_session_manager):
         self.mock_user.verified = False
@@ -688,7 +700,7 @@ class TestProfileService:
 
         response = self.service.authenticate_local_credentials('test@email.com', 'password')
 
-        assert response['message'] == 'translated:errors.auth.google_account_requires_google_login'
+        assert response['message'] == 'translated:errors.auth.invalid_credentials'
 
     def test_identify_google_user_matches_existing_user_without_changes(self, mock_session_manager):
         google_identity = GoogleIdentity(
